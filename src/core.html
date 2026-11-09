@@ -240,6 +240,7 @@ textarea.notes{width:100%;min-height:6rem;background:var(--void);border:1px soli
 img.portrait{width:56px;height:56px;border-radius:50%;object-fit:cover;border:1px solid var(--gold);flex:none}
 img.portrait.lg{width:96px;height:96px}
 .vh{position:absolute!important;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0);pointer-events:none}
+.extlinks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:18px 0 8px}
 .toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 14px);transform:translateX(-50%);z-index:60;background:var(--pale);color:var(--void);font-family:var(--util);font-weight:600;font-size:14px;padding:9px 16px;border-radius:3px;box-shadow:0 6px 24px rgba(0,0,0,.5);max-width:calc(100% - 32px)}
 
 /* ---------- tablet and PC ---------- */
@@ -463,12 +464,13 @@ function renderSpells(){
     <div class="frow">
       <select id="fcls" aria-label="Class"></select>
       <select id="fsch" aria-label="School"><option value="">All schools</option>${SCHOOLS.map(x=>`<option>${x}</option>`).join('')}</select>
-      <select id="fsrc" aria-label="Source"><option value="">All sources</option><option value="srd">SRD only</option><option value="ev">Eidolon Vhar</option><option value="hb">My homebrew</option></select>
+      <select id="fsrc" aria-label="Source"><option value="">All sources</option><option value="ev">Eidolon Vhar</option><option value="hb">My homebrew</option></select>
       <button class="chip" type="button" id="fconc" aria-pressed="false">Concentration</button>
       <button class="chip" type="button" id="frit" aria-pressed="false">Ritual</button>
     </div>
     <div class="count"><span id="cnt"></span><button class="linkbtn" type="button" id="freset">Clear filters</button></div>
-    <div id="slist"></div>`;
+    <div id="slist"></div>
+    <div class="extlinks"><span class="note">Looking for a rules spell?</span><a class="btn quiet" href="https://www.dndbeyond.com/spells" target="_blank" rel="noopener">D&amp;D Beyond spells ↗</a></div>`;
     el.dataset.built='1';
     $('#lvchips').innerHTML=['All'].concat(ORD.map((o,i)=>i===0?'C':String(i))).map((t,i)=>`<button class="chip" type="button" data-lv="${i-1}" aria-pressed="${i===0}">${t}</button>`).join('');
     $('#q').addEventListener('input',e=>{F.q=e.target.value;listSpells();});
@@ -561,7 +563,7 @@ function renderSlots(){
 
 function renderBrew(){
   const el=$('#v-brew'); const list=S.brew.slice().sort(cmp);
-  el.innerHTML=`<h3 class="sec" style="margin-top:4px">Homebrew spells</h3><p class="lead">Spells you add here show up in All spells with an HB mark, next to the SRD spells.</p>
+  el.innerHTML=`<h3 class="sec" style="margin-top:4px">Homebrew spells</h3><p class="lead">Spells you add here show up in All spells with an HB mark, next to the Eidolon Vhar spells. To bring in spells from your own books, use “Paste a spell” or import a file below.</p>
   <div class="actions"><button class="btn solid" type="button" id="newBrew">New spell</button><button class="btn" type="button" id="pasteBrew">Paste a spell</button></div>
   ${list.length?groupList(list,me(),false):'<div class="empty"><b>No homebrew yet</b>Tap “New spell” to write your first one.</div>'}
   <h3 class="sec">Custom classes</h3>
@@ -579,7 +581,7 @@ function renderBrew(){
   <textarea class="io" id="ioText" aria-label="Paste homebrew or backup here" placeholder="Paste here"></textarea>
   <div class="actions"><button class="btn solid" type="button" id="doImport">Import pasted text</button><button class="btn quiet" type="button" id="ioPick">Pick a file</button><input id="ioFile" class="vh" type="file" accept=".json,application/json,text/plain" tabindex="-1" aria-hidden="true"></div>
   <p class="err" id="ioErr" hidden></p>
-  <p class="attr">SRD spells: this app includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>, licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>.</p>`;
+  <p class="attr">Spell slot and prepared-spell tables: this app includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at <a href="https://www.dndbeyond.com/srd" target="_blank" rel="noopener">dndbeyond.com/srd</a>, licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noopener">Creative Commons Attribution 4.0 International License</a>.</p>`;
   $('#newBrew').addEventListener('click',()=>openForm(null));
   $('#newClass').addEventListener('click',()=>openClassForm(null));
   $('#pasteBrew').addEventListener('click',openPaste);

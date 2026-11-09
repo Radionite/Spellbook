@@ -3,7 +3,7 @@ from PIL import Image,ImageDraw
 src=sys.argv[1]; out=sys.argv[2]
 os.makedirs(out,exist_ok=True)
 core=open(os.path.join(src,'core.html')).read()
-data=open(os.path.join(src,'srd.json')).read().replace('</','<\\/')
+data='[]'  # rules spells removed 2026-11-09; only Eidolon Vhar and homebrew spells ship
 core=core.replace('/*SPELLS*/[]',data)
 camp=open(os.path.join(src,'campaign.json')).read().replace('</','<\\/')
 core=core.replace('/*CAMPAIGN*/[]',camp.strip())
