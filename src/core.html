@@ -306,6 +306,11 @@ img.portrait.lg{width:96px;height:96px}
 <div id="toast" class="toast" hidden></div>
 
 <script>
+// Opens the Spells List 5e Android app if installed; otherwise Play Store (also the link on non-Android devices).
+function spellsListHref(){const play='https://play.google.com/store/apps/details?id=com.delsorboilario.dnd';
+  if(!/Android/i.test(navigator.userAgent))return play;
+  return 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.delsorboilario.dnd;S.browser_fallback_url='+encodeURIComponent(play)+';end';}
+
 const SRD = /*SPELLS*/[];
 // The world: entries from the Players' Guide (player-safe only), and their pictures
 const LORE = /*LORE*/[];
@@ -470,7 +475,7 @@ function renderSpells(){
     </div>
     <div class="count"><span id="cnt"></span><button class="linkbtn" type="button" id="freset">Clear filters</button></div>
     <div id="slist"></div>
-    <div class="extlinks"><span class="note">Looking for a rules spell?</span><a class="btn quiet" href="https://www.dndbeyond.com/spells" target="_blank" rel="noopener">D&amp;D Beyond spells ↗</a></div>`;
+    <div class="extlinks"><span class="note">Looking for a rules spell?</span><a class="btn quiet" href="https://www.dndbeyond.com/spells" target="_blank" rel="noopener">D&amp;D Beyond spells ↗</a><a class="btn quiet" href="${spellsListHref()}" target="_blank" rel="noopener">Spells List 5e app ↗</a></div>`;
     el.dataset.built='1';
     $('#lvchips').innerHTML=['All'].concat(ORD.map((o,i)=>i===0?'C':String(i))).map((t,i)=>`<button class="chip" type="button" data-lv="${i-1}" aria-pressed="${i===0}">${t}</button>`).join('');
     $('#q').addEventListener('input',e=>{F.q=e.target.value;listSpells();});
