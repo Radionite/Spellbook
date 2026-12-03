@@ -97,7 +97,7 @@ ALIAS={'Sariel':'The Sacrifice of the Moon','Sariel, Angel of the Waning Moon':'
  'Hearthfire':'Linnoitus, City of the Hearthfire','Hearthmoot':'Linnoitus, City of the Hearthfire','Fracture of Names':'The First Age: the Descent of Form','Dissolution':'The First Age: the Descent of Form',
  'Severance Wars':'The Second Age: the Age of Iron Psalms','Silence of Heaven':'The Second Age: the Age of Iron Psalms','Vast':'Odilon, the Gentle Vast','Columns of light':'The Wounds and the light columns',
  'Nilith, the Toadstool Queen':'Nilith Territory','Lord Aurelian Vesk':'Asper and the Dusk Court','Lady Isolde Karmine':'Asper and the Dusk Court','Hrafn Ulvedal':'Asper and the Dusk Court','Old Nachtmar':'Asper and the Dusk Court','Lady Asagiri':'Asper and the Dusk Court',
- 'Drowned Cathedral':'Asper, City of Bridges','Bridge of Lanterns':'Asper, City of Bridges','Rune magic':'Rune Magic','Runes':'Rune Magic'}
+ 'Drowned Cathedral':'Asper, City of Bridges','Bridge of Lanterns':'Asper, City of Bridges','Rune magic':'Rune Magic','Runes':'Rune Magic','Kalpea Vartio':'The Pale Guard','Pale Writ':'The Pale Guard','Palehold':'The Pale Guard','Tithe of Blades':'The Pale Guard'}
 byt={e['t']:e for e in entries}
 for al,t in ALIAS.items():
     if t in byt: byt[t].setdefault('xk',[]).append(al)
