@@ -896,6 +896,10 @@ function renderBrew(){
   <h3 class="sec">Back up everything</h3>
   <p class="lead">Your characters, prepared spells and homebrew live only on this phone. Make a backup now and then.</p>
   <div class="actions"><button class="btn quiet" type="button" id="copyAll">Copy backup</button><button class="btn quiet" type="button" id="dlAll">Save backup file</button></div>
+  ${list.length?`<h3 class="sec">Delete all homebrew</h3>
+  <p class="lead">Removes all ${list.length} homebrew spell${list.length===1?'':'s'} in one go, for example before a fresh import. The built-in Eidolon Vhar spells, your characters and portraits stay.</p>
+  <div class="actions"><button class="btn blood" type="button" id="brewDelAll">Delete all homebrew spells</button></div>
+  <div id="brewDelConfirm"></div>`:''}
   <h3 class="sec">Import</h3>
   <p class="lead">Paste homebrew or a backup, or pick a file. Homebrew is added to yours. A backup replaces everything on this phone.</p>
   <textarea class="io" id="ioText" aria-label="Paste homebrew or backup here" placeholder="Paste here"></textarea>
@@ -915,6 +919,17 @@ function renderBrew(){
   $('#dlBrew').addEventListener('click',()=>dl(brewText(),'eidolon-vhar-homebrew.json'));
   $('#dlAll').addEventListener('click',()=>dl(allText(),'eidolon-vhar-spellbook-backup.json'));
   $('#doImport').addEventListener('click',()=>doImport($('#ioText').value));
+  $('#brewDelAll')?.addEventListener('click',()=>{
+    const n=S.brew.length, box=$('#brewDelConfirm');
+    box.innerHTML='<p class="err">Delete all '+n+' homebrew spell'+(n===1?'':'s')+' for good? They are also removed from every spellbook. This cannot be undone. Save a backup first if you may want them back.</p><div class="actions"><button class="btn quiet" type="button" id="bdBackup">Save backup first</button><button class="btn blood" type="button" id="bdYes">Yes, delete all '+n+'</button><button class="btn quiet" type="button" id="bdNo">Keep them</button></div>';
+    $('#bdNo').addEventListener('click',()=>box.innerHTML='');
+    $('#bdBackup').addEventListener('click',()=>{ if(document.querySelector('link[rel=manifest]')) dl(allText(),'eidolon-vhar-spellbook-backup.json'); else copy(allText(),'Backup copied'); });
+    $('#bdYes').addEventListener('click',()=>{
+      const ids=new Set(S.brew.map(b=>b.id)); S.brew=[];
+      S.chars.forEach(c=>{ ids.forEach(id=>{ delete c.known[id]; if(c.always) delete c.always[id]; if(c.removed) delete c.removed[id]; if(c.conc===id) c.conc=null; }); });
+      save(); render(); toast(n+' homebrew spell'+(n===1?'':'s')+' deleted');
+    });
+  });
   $('#ioPick').addEventListener('click',()=>{ const i=$('#ioFile'); i.value=''; i.click(); });
   $('#ioFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>doImport(String(r.result));r.readAsText(f);});
 }
