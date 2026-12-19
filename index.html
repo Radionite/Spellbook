@@ -50,7 +50,7 @@ section.view{padding-block:14px 8px}
 
 /* bottom nav */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--vellum);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs .in{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr)}
+nav.tabs .in{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:repeat(7,1fr)}
 nav.tabs button{min-width:0;height:var(--nav-h);background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-family:var(--util);font-size:11px;letter-spacing:.03em}
 nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.5}
 nav.tabs button[aria-selected="true"]{color:var(--gold-hi)}
@@ -301,6 +301,7 @@ img.portrait.lg{width:96px;height:96px}
   <section class="view wrap" id="v-slots" hidden></section>
   <section class="view wrap" id="v-brew" hidden></section>
   <section class="view wrap" id="v-world" hidden></section>
+  <section class="view wrap" id="v-dm" hidden></section>
 </main>
 
 <nav class="tabs" aria-label="Sections"><div class="in" role="tablist">
@@ -310,6 +311,7 @@ img.portrait.lg{width:96px;height:96px}
   <button type="button" role="tab" data-v="slots" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M12 3l5 9-5 9-5-9z"/><path d="M12 3v18"/></svg>Slots</button>
   <button type="button" role="tab" data-v="world" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z"/></svg>World</button>
   <button type="button" role="tab" data-v="brew" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M15 4l5 5L9 20H4v-5z"/><path d="M13 6l5 5"/></svg>Homebrew</button>
+  <button type="button" role="tab" data-v="dm" aria-selected="false"><svg viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>DM</button>
 </div></nav>
 
 <div id="sheet" class="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
@@ -746,9 +748,10 @@ function md(src){
 
 /* ---------- views ---------- */
 function setTab(v){
+  if(v!=='dm'&&typeof DM!=='undefined'&&DM.text!==null){ DM.text=null; DM.edit=false; DM.out=''; DM.draft=undefined; DM.err=''; } // leaving the DM tab locks it
   S.ui.tab=v; save();
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.v===v)));
-  ['sheet','spells','book','slots','brew','world'].forEach(k=>$('#v-'+k).hidden=k!==v);
+  ['sheet','spells','book','slots','brew','world','dm'].forEach(k=>$('#v-'+k).hidden=k!==v);
   render(); window.scrollTo(0,0);
 }
 function render(){
@@ -757,7 +760,7 @@ function render(){
   $('#whoName').textContent=c?c.name:'No character';
   $('#whoCls').textContent=c?c.cls+' · level '+c.level:'Tap to add';
   const v=S.ui.tab;
-  if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else renderBrew();
+  if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else if(v==='dm') renderDM(); else renderBrew();
 }
 
 function spellLi(s,c,showPrep){
@@ -1265,6 +1268,84 @@ function openLore(id){
   openSheet(`<div class="ph"><div><div class="kick">${esc(e.ch)}</div><h2>${esc(e.t)}</h2></div><button class="x" type="button" aria-label="Close">×</button></div><div class="lore" style="margin-top:12px">${pic}${e.h}</div>`, p=>linkify(p.querySelector('.lore'),e.id));
 }
 
+/* ---------- DM tab (password-locked, encrypted) ----------
+   The DM notes are never in this file as plain text. DM_ENC holds only ciphertext
+   (PBKDF2-SHA256 -> AES-256-GCM); the password never leaves the device and is not stored. */
+const DM_ENC=null;
+const DM={text:null,edit:false,out:'',err:''};
+const DM_ITER=600000;
+const u8b64=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s);};
+const b64u8=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+async function dmKey(pw,salt,iter){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function dmOpen(pw){
+  const k=await dmKey(pw,b64u8(DM_ENC.salt),DM_ENC.iter);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(DM_ENC.iv)},k,b64u8(DM_ENC.ct));
+  return new TextDecoder().decode(pt);
+}
+async function dmSeal(pw,text){
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+  const k=await dmKey(pw,salt,DM_ITER);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(text)));
+  return JSON.stringify({v:1,kdf:'PBKDF2-SHA256',iter:DM_ITER,salt:u8b64(salt),iv:u8b64(iv),ct:u8b64(ct)});
+}
+function dmHtml(t){
+  const out=[]; let ul=false; const close=()=>{ if(ul){out.push('</ul>');ul=false;} };
+  t.split(/\r?\n/).forEach(l=>{
+    if(/^- /.test(l)){ if(!ul){out.push('<ul>');ul=true;} out.push('<li>'+esc(l.slice(2))+'</li>'); return; }
+    close();
+    if(/^# /.test(l)) out.push('<div class="chap"><h3>'+esc(l.slice(2))+'</h3></div>');
+    else if(/^## /.test(l)) out.push('<h4 style="font-family:var(--display);color:var(--pale);margin:14px 0 2px">'+esc(l.slice(3))+'</h4>');
+    else if(l.trim()) out.push('<p>'+esc(l)+'</p>');
+  });
+  close(); return out.join('');
+}
+function renderDM(){
+  const el=$('#v-dm');
+  if(!(window.crypto&&crypto.subtle)){ el.innerHTML='<div class="empty"><b>Not available here</b>The DM tab needs a secure (https) page.</div>'; return; }
+  const bar=`<div class="extlinks"><button class="btn quiet" type="button" id="dmLock">Lock</button><button class="btn quiet" type="button" id="dmEdit">${DM.edit?'Back to notes':'Edit and seal'}</button></div>`;
+  if(DM.text!==null&&!DM.edit){
+    el.innerHTML=bar+'<div class="lore">'+(DM.text.trim()?dmHtml(DM.text):'<p class="note">The notes are empty.</p>')+'</div>';
+  } else if(DM.text!==null&&DM.edit){
+    el.innerHTML=bar+`<div class="lore"><p class="note">Write your notes, choose a password and make the encrypted file. Nothing is saved on this device while you edit, so seal before you leave this tab. Lines starting with <b>#</b> are headings, <b>##</b> subheadings, <b>-</b> bullets.</p>
+      <textarea id="dmText" rows="14" style="width:100%" spellcheck="false" aria-label="DM notes">${esc(DM.draft??DM.text)}</textarea>
+      <input id="dmP1" type="password" autocomplete="new-password" placeholder="Password" aria-label="Password" style="width:100%;margin-top:8px">
+      <input id="dmP2" type="password" autocomplete="new-password" placeholder="Repeat password" aria-label="Repeat password" style="width:100%;margin-top:8px">
+      <p class="note" id="dmErr" style="color:var(--blood-hi)">${esc(DM.err)}</p>
+      <button class="btn solid" type="button" id="dmSealBtn">Make encrypted file</button>
+      ${DM.out?`<p class="note" style="margin-top:14px">Done. Copy this and give it to Claude, who saves it as <b>src/dm/dm.enc.json</b> in the repository. Only the encrypted text goes there.</p><textarea id="dmOut" rows="6" readonly style="width:100%">${esc(DM.out)}</textarea><button class="btn" type="button" id="dmCopy">Copy</button>`:''}</div>`;
+  } else if(!DM_ENC){
+    el.innerHTML=`<div class="lore"><div class="empty"><b>No DM notes yet</b>This tab is locked with a password you choose. Nothing is stored in the app until you seal it.</div><p style="text-align:center"><button class="btn solid" type="button" id="dmNew">Set up DM notes</button></p></div>`;
+  } else {
+    el.innerHTML=`<form id="dmForm" class="lore" autocomplete="off"><div class="empty"><b>DM only</b>Enter the password to open the notes.</div>
+      <input id="dmPw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" style="width:100%">
+      <p class="note" id="dmErr" style="color:var(--blood-hi)">${esc(DM.err)}</p>
+      <button class="btn solid" type="submit" id="dmGo">Unlock</button></form>`;
+  }
+}
+$('#v-dm').addEventListener('submit',async e=>{
+  e.preventDefault(); const pw=$('#dmPw').value; if(!pw) return;
+  const b=$('#dmGo'); b.disabled=true; b.textContent='Unlocking…';
+  try{ DM.text=await dmOpen(pw); DM.err=''; }catch(_){ DM.err='Wrong password.'; }
+  renderDM();
+});
+$('#v-dm').addEventListener('click',async e=>{
+  const id=e.target.closest('button')?.id; if(!id) return;
+  if(id==='dmLock'){ DM.text=null; DM.edit=false; DM.out=''; DM.draft=undefined; DM.err=''; renderDM(); }
+  else if(id==='dmEdit'){ if(DM.edit){ DM.draft=$('#dmText')?.value; } DM.edit=!DM.edit; DM.err=''; renderDM(); }
+  else if(id==='dmNew'){ DM.text=''; DM.edit=true; renderDM(); }
+  else if(id==='dmCopy'){ try{ await navigator.clipboard.writeText(DM.out); toast('Copied'); }catch(_){ $('#dmOut').select(); } }
+  else if(id==='dmSealBtn'){
+    const t=$('#dmText').value, p1=$('#dmP1').value, p2=$('#dmP2').value; DM.draft=t;
+    if(p1.length<8){ DM.err='Use at least 8 characters.'; DM.out=''; renderDM(); return; }
+    if(p1!==p2){ DM.err='The two passwords differ.'; DM.out=''; renderDM(); return; }
+    const b=$('#dmSealBtn'); b.disabled=true; b.textContent='Encrypting…';
+    DM.out=await dmSeal(p1,t); DM.err=''; renderDM();
+  }
+});
+
 /* ---------- sheets ---------- */
 function openSheet(html,bind){ $('#panel').innerHTML=html; $('#sheet').hidden=false; document.body.style.overflow='hidden'; $('#panel').scrollTop=0; bind&&bind($('#panel')); $('#panel .x')?.focus(); }
 function closeSheet(){ $('#sheet').hidden=true; document.body.style.overflow=''; }
@@ -1478,7 +1559,7 @@ document.addEventListener('click',e=>{
 });
 document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.v)));
 $('#whoBtn').addEventListener('click',()=>openChars(null));
-setTab(['sheet','spells','book','slots','brew','world'].includes(S.ui.tab)?S.ui.tab:'spells');
+setTab(['sheet','spells','book','slots','brew','world','dm'].includes(S.ui.tab)?S.ui.tab:'spells');
 })();
 </script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>

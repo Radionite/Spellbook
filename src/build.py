@@ -16,6 +16,9 @@ imgdir=os.path.join(src,'lore','img')
 for f in sorted(os.listdir(imgdir)):
   imgs[f]='data:image/jpeg;base64,'+base64.b64encode(open(os.path.join(imgdir,f),'rb').read()).decode()
 core=core.replace('/*LOREIMG*/{}',json.dumps(imgs))
+dmp=os.path.join(src,'dm','dm.enc.json')
+dm=open(dmp).read().strip() if os.path.exists(dmp) else 'null'
+core=core.replace('/*DMENC*/null',dm)
 # artifact preview version: body content only
 open(os.path.join(src,'artifact.html'),'w').write(core)
 # icon: gold diamond on void, with a thin ring

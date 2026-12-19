@@ -16,3 +16,7 @@ This app includes material from the System Reference Document 5.2.1 ("SRD 5.2.1"
 ## Updating
 
 The app is built from `src/`: `core.html` (the app), `srd.json` (SRD spells) and `campaign.json` (built-in Eidolon Vhar spells). Run `python3 src/build.py src . <version>` with a higher version number each time, then commit. The version number makes installed apps pick up the update.
+
+## DM tab
+
+The DM tab is locked with a password. The notes are stored only as ciphertext (PBKDF2-SHA256, 600,000 rounds, then AES-256-GCM) in `src/dm/dm.enc.json`, which `build.py` embeds. Make or change it in the app: DM tab, Set up (or Edit and seal), type the notes and a password, copy the result into `src/dm/dm.enc.json`, rebuild. Never commit plain-text notes or the password. The password cannot be recovered.
