@@ -433,7 +433,7 @@ function md(src){
 
 /* ---------- views ---------- */
 function setTab(v){
-  if(v!=='dm'&&typeof DM!=='undefined'&&DM.text!==null){ DM.text=null; DM.edit=false; DM.out=''; DM.draft=undefined; DM.err=''; } // leaving the DM tab locks it
+  if(v!=='dm'&&typeof DM!=='undefined'&&DM.text!==null) dmLock(); // leaving the DM tab locks it
   S.ui.tab=v; save();
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.v===v)));
   ['sheet','spells','book','slots','brew','world','dm'].forEach(k=>$('#v-'+k).hidden=k!==v);
@@ -953,29 +953,30 @@ function openLore(id){
   openSheet(`<div class="ph"><div><div class="kick">${esc(e.ch)}</div><h2>${esc(e.t)}</h2></div><button class="x" type="button" aria-label="Close">×</button></div><div class="lore" style="margin-top:12px">${pic}${e.h}</div>`, p=>linkify(p.querySelector('.lore'),e.id));
 }
 
-/* ---------- DM tab (password-locked, encrypted) ----------
-   The DM notes are never in this file as plain text. DM_ENC holds only ciphertext
-   (PBKDF2-SHA256 -> AES-256-GCM); the password never leaves the device and is not stored. */
-const DM_ENC=/*DMENC*/null;
-const DM={text:null,edit:false,out:'',err:''};
-const DM_ITER=600000;
+/* ---------- DM tab (password-locked, local to this device) ----------
+   The DM notes never leave this device and are not in the app's files or the repository.
+   They are kept in localStorage only as ciphertext (PBKDF2-SHA256 -> AES-256-GCM).
+   The password is not stored. Plain text exists in memory only while the tab is unlocked. */
+const DM_KEY='ev-dm-notes-v1', DM_ITER=600000;
+const DM={text:null,pw:null,edit:false,err:''};
+const dmBlob=()=>{ try{ return JSON.parse(localStorage.getItem(DM_KEY)||'null'); }catch(_){ return null; } };
 const u8b64=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s);};
 const b64u8=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
 async function dmKey(pw,salt,iter){
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-async function dmOpen(pw){
-  const k=await dmKey(pw,b64u8(DM_ENC.salt),DM_ENC.iter);
-  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(DM_ENC.iv)},k,b64u8(DM_ENC.ct));
-  return new TextDecoder().decode(pt);
+async function dmOpen(blob,pw){
+  const k=await dmKey(pw,b64u8(blob.salt),blob.iter);
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u8(blob.iv)},k,b64u8(blob.ct)));
 }
 async function dmSeal(pw,text){
   const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
   const k=await dmKey(pw,salt,DM_ITER);
   const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(text)));
-  return JSON.stringify({v:1,kdf:'PBKDF2-SHA256',iter:DM_ITER,salt:u8b64(salt),iv:u8b64(iv),ct:u8b64(ct)});
+  return {v:1,kdf:'PBKDF2-SHA256',iter:DM_ITER,salt:u8b64(salt),iv:u8b64(iv),ct:u8b64(ct)};
 }
+const dmLock=()=>{ DM.text=null; DM.pw=null; DM.edit=false; DM.err=''; };
 function dmHtml(t){
   const out=[]; let ul=false; const close=()=>{ if(ul){out.push('</ul>');ul=false;} };
   t.split(/\r?\n/).forEach(l=>{
@@ -987,47 +988,57 @@ function dmHtml(t){
   });
   close(); return out.join('');
 }
+const dmErr=()=>`<p class="note" id="dmErr" style="color:var(--blood-hi)">${esc(DM.err)}</p>`;
+const dmImport=`<label class="btn quiet" style="display:inline-flex;align-items:center">Import backup<input id="dmImp" type="file" accept=".json,application/json" hidden></label>`;
 function renderDM(){
-  const el=$('#v-dm');
+  const el=$('#v-dm'), blob=dmBlob();
   if(!(window.crypto&&crypto.subtle)){ el.innerHTML='<div class="empty"><b>Not available here</b>The DM tab needs a secure (https) page.</div>'; return; }
-  const bar=`<div class="extlinks"><button class="btn quiet" type="button" id="dmLock">Lock</button><button class="btn quiet" type="button" id="dmEdit">${DM.edit?'Back to notes':'Edit and seal'}</button></div>`;
-  if(DM.text!==null&&!DM.edit){
-    el.innerHTML=bar+'<div class="lore">'+(DM.text.trim()?dmHtml(DM.text):'<p class="note">The notes are empty.</p>')+'</div>';
-  } else if(DM.text!==null&&DM.edit){
-    el.innerHTML=bar+`<div class="lore"><p class="note">Write your notes, choose a password and make the encrypted file. Nothing is saved on this device while you edit, so seal before you leave this tab. Lines starting with <b>#</b> are headings, <b>##</b> subheadings, <b>-</b> bullets.</p>
-      <textarea id="dmText" rows="14" style="width:100%" spellcheck="false" aria-label="DM notes">${esc(DM.draft??DM.text)}</textarea>
-      <input id="dmP1" type="password" autocomplete="new-password" placeholder="Password" aria-label="Password" style="width:100%;margin-top:8px">
+  if(DM.text!==null){
+    const bar=`<div class="extlinks"><button class="btn quiet" type="button" id="dmLock">Lock</button><button class="btn quiet" type="button" id="dmEdit">${DM.edit?'Cancel':'Edit'}</button><button class="btn quiet" type="button" id="dmExp">Export backup</button></div>`;
+    el.innerHTML=DM.edit
+      ?bar+`<div class="lore"><p class="note">Lines starting with <b>#</b> are headings, <b>##</b> subheadings, <b>-</b> bullets. Stays on this device, encrypted.</p>
+        <textarea id="dmText" rows="16" style="width:100%" spellcheck="false" aria-label="DM notes">${esc(DM.text)}</textarea>
+        <input id="dmP1" type="password" autocomplete="new-password" placeholder="New password (leave empty to keep the current one)" aria-label="New password" style="width:100%;margin-top:8px">
+        <input id="dmP2" type="password" autocomplete="new-password" placeholder="Repeat new password" aria-label="Repeat new password" style="width:100%;margin-top:8px">
+        ${dmErr()}<button class="btn solid" type="button" id="dmSave">Save</button></div>`
+      :bar+'<div class="lore">'+(DM.text.trim()?dmHtml(DM.text):'<p class="note">The notes are empty. Tap Edit to write.</p>')+'</div>';
+  } else if(!blob){
+    el.innerHTML=`<div class="lore"><div class="empty"><b>No DM notes yet</b>Private to this device and locked with a password you choose. Nothing is sent anywhere, and players never get it.</div>
+      <input id="dmP1" type="password" autocomplete="new-password" placeholder="Choose a password (8+ characters)" aria-label="Password" style="width:100%">
       <input id="dmP2" type="password" autocomplete="new-password" placeholder="Repeat password" aria-label="Repeat password" style="width:100%;margin-top:8px">
-      <p class="note" id="dmErr" style="color:var(--blood-hi)">${esc(DM.err)}</p>
-      <button class="btn solid" type="button" id="dmSealBtn">Make encrypted file</button>
-      ${DM.out?`<p class="note" style="margin-top:14px">Done. Copy this and give it to Claude, who saves it as <b>src/dm/dm.enc.json</b> in the repository. Only the encrypted text goes there.</p><textarea id="dmOut" rows="6" readonly style="width:100%">${esc(DM.out)}</textarea><button class="btn" type="button" id="dmCopy">Copy</button>`:''}</div>`;
-  } else if(!DM_ENC){
-    el.innerHTML=`<div class="lore"><div class="empty"><b>No DM notes yet</b>This tab is locked with a password you choose. Nothing is stored in the app until you seal it.</div><p style="text-align:center"><button class="btn solid" type="button" id="dmNew">Set up DM notes</button></p></div>`;
+      ${dmErr()}<button class="btn solid" type="button" id="dmCreate">Create DM notes</button> ${dmImport}</div>`;
   } else {
     el.innerHTML=`<form id="dmForm" class="lore" autocomplete="off"><div class="empty"><b>DM only</b>Enter the password to open the notes.</div>
       <input id="dmPw" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" style="width:100%">
-      <p class="note" id="dmErr" style="color:var(--blood-hi)">${esc(DM.err)}</p>
-      <button class="btn solid" type="submit" id="dmGo">Unlock</button></form>`;
+      ${dmErr()}<button class="btn solid" type="submit" id="dmGo">Unlock</button></form>`;
   }
 }
+async function dmPersist(pw,text){ localStorage.setItem(DM_KEY,JSON.stringify(await dmSeal(pw,text))); }
 $('#v-dm').addEventListener('submit',async e=>{
   e.preventDefault(); const pw=$('#dmPw').value; if(!pw) return;
   const b=$('#dmGo'); b.disabled=true; b.textContent='Unlocking…';
-  try{ DM.text=await dmOpen(pw); DM.err=''; }catch(_){ DM.err='Wrong password.'; }
+  try{ DM.text=await dmOpen(dmBlob(),pw); DM.pw=pw; DM.err=''; }catch(_){ DM.err='Wrong password.'; }
   renderDM();
+});
+$('#v-dm').addEventListener('change',e=>{
+  if(e.target.id!=='dmImp'||!e.target.files[0]) return;
+  e.target.files[0].text().then(t=>{ const j=JSON.parse(t); if(!j.ct||!j.salt||!j.iv||!j.iter) throw 0;
+    if(dmBlob()&&!confirm('Replace the DM notes on this device with this backup?')) return;
+    localStorage.setItem(DM_KEY,JSON.stringify({v:j.v,kdf:j.kdf,iter:j.iter,salt:j.salt,iv:j.iv,ct:j.ct})); dmLock(); renderDM(); toast('Backup imported. Unlock it with its password.'); }).catch(()=>toast('That is not a DM backup'));
 });
 $('#v-dm').addEventListener('click',async e=>{
   const id=e.target.closest('button')?.id; if(!id) return;
-  if(id==='dmLock'){ DM.text=null; DM.edit=false; DM.out=''; DM.draft=undefined; DM.err=''; renderDM(); }
-  else if(id==='dmEdit'){ if(DM.edit){ DM.draft=$('#dmText')?.value; } DM.edit=!DM.edit; DM.err=''; renderDM(); }
-  else if(id==='dmNew'){ DM.text=''; DM.edit=true; renderDM(); }
-  else if(id==='dmCopy'){ try{ await navigator.clipboard.writeText(DM.out); toast('Copied'); }catch(_){ $('#dmOut').select(); } }
-  else if(id==='dmSealBtn'){
-    const t=$('#dmText').value, p1=$('#dmP1').value, p2=$('#dmP2').value; DM.draft=t;
-    if(p1.length<8){ DM.err='Use at least 8 characters.'; DM.out=''; renderDM(); return; }
-    if(p1!==p2){ DM.err='The two passwords differ.'; DM.out=''; renderDM(); return; }
-    const b=$('#dmSealBtn'); b.disabled=true; b.textContent='Encrypting…';
-    DM.out=await dmSeal(p1,t); DM.err=''; renderDM();
+  if(id==='dmLock'){ dmLock(); renderDM(); }
+  else if(id==='dmEdit'){ DM.edit=!DM.edit; DM.err=''; renderDM(); }
+  else if(id==='dmExp'){ const bl=dmBlob(); if(!bl) return; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(bl)],{type:'application/json'})); a.download='eidolon-vhar-dm-notes.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
+  else if(id==='dmCreate'||id==='dmSave'){
+    const p1=$('#dmP1').value, p2=$('#dmP2').value, creating=id==='dmCreate';
+    if(!creating) DM.text=$('#dmText').value;
+    if((creating||p1)&&p1.length<8){ DM.err='Use at least 8 characters.'; renderDM(); return; }
+    if((creating||p1)&&p1!==p2){ DM.err='The two passwords differ.'; renderDM(); return; }
+    const pw=p1||DM.pw; $('#'+id).disabled=true;
+    await dmPersist(pw,creating?'':DM.text); DM.pw=pw; DM.err=''; if(creating){ DM.text=''; DM.edit=true; } else DM.edit=false;
+    renderDM(); toast('Saved on this device');
   }
 });
 

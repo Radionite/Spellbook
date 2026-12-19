@@ -19,4 +19,4 @@ The app is built from `src/`: `core.html` (the app), `srd.json` (SRD spells) and
 
 ## DM tab
 
-The DM tab is locked with a password. The notes are stored only as ciphertext (PBKDF2-SHA256, 600,000 rounds, then AES-256-GCM) in `src/dm/dm.enc.json`, which `build.py` embeds. Make or change it in the app: DM tab, Set up (or Edit and seal), type the notes and a password, copy the result into `src/dm/dm.enc.json`, rebuild. Never commit plain-text notes or the password. The password cannot be recovered.
+The DM tab is locked with a password and private to the device. The notes are stored only on that device, as ciphertext (PBKDF2-SHA256, 600,000 rounds, AES-256-GCM), and are never part of the app files or this repository, so players who install the app get an empty DM tab. The password cannot be recovered; use Export backup now and then (the backup is encrypted too).
