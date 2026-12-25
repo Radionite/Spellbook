@@ -40,7 +40,7 @@ function parseClassPdf(pages, docTitle){
       const fi=cols.findIndex(k=>/^Features$/i.test(k.t)); const pb=words.findIndex(w=>/^\+\d$/.test(w.s));
       const after=cols[fi+1]?cols[fi+1].c-14:1e4;
       cells.features=words.slice(pb+1).filter(w=>w.c<after).map(w=>w.s).join(' ');
-      words.filter(w=>w.c>=after).forEach(w=>{ let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=w.s; });
+      words.filter(w=>w.c>=after).forEach(w=>{ if(w.s==='─') w.s='—'; let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=w.s; });
       return {lvl:+f.s.match(/\d+/)[0],cells};
     });
     table={cols:cols.map(k=>k.t),rows:data}; break;
@@ -56,6 +56,8 @@ function parseClassPdf(pages, docTitle){
         lines.push({t,h,y:l.y,x:l.it[0].x-left,f:l.it[0].f,it:l.it,page:p.n,col,left}); });
     });
   });
+  // the back cover repeats the title in huge letters: everything from there on is credits
+  const cover=lines.findIndex(l=>l.page>1&&l.h>=30); if(cover>=0) lines.splice(cover);
   const kind=l=>l.h>=17&&l.h<30?1:l.h>=13.6&&l.h<17?2:l.h>=12.2&&l.h<13.6?3:0;
 
   // 3. heading tree: chapter > section > feature
@@ -85,9 +87,17 @@ function parseClassPdf(pages, docTitle){
       let t=l.t.replace(/(\S) ?\bll\b/g,'$1 (LL)');
       if(l.h<7) return;
       if(/^\d+\w\w-level .* feature$/i.test(t)) return;
+      if(l.h>=10.8&&l.h<12.2){ push(); out.push('**'+t+'**'); prev=null; return; } // box title
       if(l.h>=9.3&&l.h<10.2){ // table rows
         const m=t.match(/^(\d{1,2}(?:st|nd|rd|th))\s+(.+)$/);
-        if(m){ if(!tbl){ if(buf){ out.push(buf); buf=''; } tbl=['| Level | Spells |','|---|---|']; } tbl.push('| '+m[1]+' | '+m[2]+' |'); }
+        if(m){
+          // rows of numbers become columns, anything else stays one column
+          const nums=m[2].split(' '), cells=nums.length>1&&nums.every(v=>/^(\d+(st|nd|rd|th)?|d\d+|\+\d+|[—─-])$/.test(v))?nums:[m[2]];
+          if(!tbl){ if(buf){ out.push(buf); buf=''; }
+            const hw=(out[out.length-1]||'').split(' '); let names=cells.length>1&&hw[0]==='Level'&&hw.length===cells.length+1?hw.slice(1):null;
+            if(names){ out.pop(); } else names=cells.length>1?cells.map(()=>' '):['Spells'];
+            tbl=['| Level | '+names.join(' | ')+' |','|---|'+names.map(()=>'---|').join('')]; }
+          tbl.push('| '+m[1]+' | '+cells.join(' | ')+' |'); }
         else if(!/level/i.test(t)){ if(tbl) push(); if(buf){ out.push(buf); buf=''; } out.push(t); }
         else if(!/spells/i.test(t)) out.push(t);
         prev=l; return;
@@ -138,6 +148,12 @@ function parseClassPdf(pages, docTitle){
     }));
   });
 
+  // other chapters (lists of options the class learns) are kept for reference
+  chapters.slice(chapters.indexOf(feat)+1).forEach(c=>{
+    if(/spell list$/i.test(c.t)||choices.some(k=>k.label===c.t.replace(/s$/,''))) return;
+    const x=full(c); if(x) ref.push({n:c.t,x});
+  });
+
   // 6. spell list: two narrow lists side by side in each column
   const spellNames=[];
   const start=lines.findIndex(l=>kind(l)===1&&/spell list$/i.test(l.t));
@@ -174,9 +190,11 @@ function parseClassPdf(pages, docTitle){
     const cols=table.cols.filter(c=>!/^(level|features)$/i.test(c));
     ref.unshift({n:'Level table',x:'| Level | Features | '+cols.join(' | ')+' |\n|---|---|'+cols.map(()=>'---|').join('')+'\n'+table.rows.map(r=>'| '+r.lvl+' | '+r.cells.features+' | '+cols.map(c=>c==='PB'?'+'+(2+Math.floor((r.lvl-1)/4)):r.cells[c]||'—').join(' | ')+' |').join('\n')});
   }
+  const known={}; const kc=table&&table.cols.find(c=>/^(spells|spells known)$/i.test(c));
+  if(kc) table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[kc]||'')) known[r.lvl]=+r.cells[kc]; });
   traits.sort((a,b)=>a.lvl-b.lvl);
   if(!traits.length) return null;
   const base=name.replace(/^(Alternate|Revised) /i,'');
-  return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,choices,traits,ref,intro:''};
+  return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,known,choices,traits,ref,intro:''};
 }
 if(typeof module!=='undefined') module.exports={parseClassPdf,pdfItems};

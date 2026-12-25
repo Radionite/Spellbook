@@ -788,7 +788,7 @@ async function readClassPdf(file){
 function classEntry(x){
   const sec=t=>({n:String(t.n||'').slice(0,80),x:String(t.x||'')});
   const max=m=>m&&typeof m==='object'?Object.fromEntries(Object.entries(m).map(([k,v])=>[+k,+v||0])):0;
-  return {cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'',hd:[6,8,10,12].includes(x.hd)?x.hd:8,spellNames:(Array.isArray(x.spellNames)?x.spellNames:[]).map(n=>String(n).toLowerCase()),prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
+  return {cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'',hd:[6,8,10,12].includes(x.hd)?x.hd:8,known:x.known&&typeof x.known==='object'?Object.fromEntries(Object.entries(x.known).map(([k,v])=>[+k,+v||0])):{},spellNames:(Array.isArray(x.spellNames)?x.spellNames:[]).map(n=>String(n).toLowerCase()),prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
     saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>AB.some(y=>y[0]===a)),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
     choices:(Array.isArray(x.choices)?x.choices:x.choice?[x.choice]:[]).filter(k=>k&&Array.isArray(k.opts)).map(k=>({label:String(k.label||'Choice').slice(0,40),opts:k.opts.map(o=>String(o).slice(0,40))})),
     traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||'').slice(0,40),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
@@ -872,6 +872,7 @@ function addClass(c,x,opts){
   if(k){ k.hd=x.hd; k.spells=Array.from(new Set(k.spells.concat(own))); }
   else if(!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:ABIL[x.abil]?x.abil:'int',prep:x.prep,hd:x.hd,full:!!x.list,spells:own});
   c.cls=x.cls; if(x.abil){ c.abil=x.abil; c.score=h.ab[x.abil]||c.score; }
+  if((x.known||{})[c.level]) c.prepLimit=x.known[c.level]; else delete c.prepLimit;
   x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; });
   const used={}; h.ft.forEach(f=>{ if(f.lib&&f.lib.startsWith('cl-')) used[f.n]=f.used||0; });
   h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('cl-')));
