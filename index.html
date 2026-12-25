@@ -47,11 +47,12 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 
 main{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 24px)}
 section.view{padding-block:14px 8px}
+.libsec{border-bottom:1px solid var(--line);padding:8px 0}.libsec summary{cursor:pointer;font-family:var(--util);color:var(--gold-hi);padding:4px 0}.libsec summary .tag{margin:0 8px 0 0}.libsec table{width:100%;border-collapse:collapse;font-size:12.5px;display:block;overflow-x:auto}.libsec td:nth-child(5){white-space:nowrap}.libsec td,.libsec th{border-bottom:1px solid var(--line);padding:3px 5px;text-align:left}
 
 /* bottom nav */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--vellum);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs .in{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr)}
-nav.tabs button{min-width:0;height:var(--nav-h);background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-family:var(--util);font-size:11px;letter-spacing:.03em}
+nav.tabs .in{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:repeat(7,1fr)}
+nav.tabs button{min-width:0;height:var(--nav-h);background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-family:var(--util);font-size:10.5px;letter-spacing:.01em}
 nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.5}
 nav.tabs button[aria-selected="true"]{color:var(--gold-hi)}
 nav.tabs button[aria-selected="true"] svg{filter:drop-shadow(0 0 6px rgba(224,189,120,.45))}
@@ -304,6 +305,7 @@ img.portrait.lg{width:96px;height:96px}
   <section class="view wrap" id="v-slots" hidden></section>
   <section class="view wrap" id="v-brew" hidden></section>
   <section class="view wrap" id="v-world" hidden></section>
+  <section class="view wrap" id="v-rules" hidden></section>
 </main>
 
 <nav class="tabs" aria-label="Sections"><div class="in" role="tablist">
@@ -312,6 +314,7 @@ img.portrait.lg{width:96px;height:96px}
   <button type="button" role="tab" data-v="book" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>Spellbook</button>
   <button type="button" role="tab" data-v="slots" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M12 3l5 9-5 9-5-9z"/><path d="M12 3v18"/></svg>Slots</button>
   <button type="button" role="tab" data-v="world" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z"/></svg>World</button>
+  <button type="button" role="tab" data-v="rules" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/><path d="M5 4v16"/></svg>Rules</button>
   <button type="button" role="tab" data-v="brew" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M15 4l5 5L9 20H4v-5z"/><path d="M13 6l5 5"/></svg>Homebrew</button>
 </div></nav>
 
@@ -713,7 +716,7 @@ function seed(){
 }
 let S=load()||seed();
 S.ui=S.ui||{tab:'spells'};
-S.classes=S.classes||[];
+S.classes=S.classes||[]; S.lib=S.lib||{};
 // Remove the old built-in example homebrew spell from earlier installs
 S.brew=S.brew.filter(b=>!(b.n==='Brill Anchor'&&/^\*Example homebrew spell/.test(b.x)));
 S.chars.forEach(c=>Object.keys(c.known).forEach(id=>{ if(!byId(id)){ delete c.known[id]; if(c.always) delete c.always[id]; } }));
@@ -751,7 +754,7 @@ function md(src){
 function setTab(v){
   S.ui.tab=v; save();
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.v===v)));
-  ['sheet','spells','book','slots','brew','world'].forEach(k=>$('#v-'+k).hidden=k!==v);
+  ['sheet','spells','book','slots','brew','world','rules'].forEach(k=>$('#v-'+k).hidden=k!==v);
   render(); window.scrollTo(0,0);
 }
 function render(){
@@ -760,7 +763,7 @@ function render(){
   $('#whoName').textContent=c?c.name:'No character';
   $('#whoCls').textContent=c?c.cls+' · level '+c.level:'Tap to add';
   const v=S.ui.tab;
-  if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else renderBrew();
+  if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else if(v==='rules') renderRules(); else renderBrew();
 }
 
 function spellLi(s,c,showPrep){
@@ -904,7 +907,7 @@ function renderBrew(){
   <div class="actions"><button class="btn blood" type="button" id="brewDelAll">Delete all homebrew spells</button></div>
   <div id="brewDelConfirm"></div>`:''}
   <h3 class="sec">Import</h3>
-  <p class="lead">Paste homebrew or a backup, or pick a file. Homebrew is added to yours. A backup replaces everything on this phone.</p>
+  <p class="lead">Paste homebrew, a rules library file (species and more) or a backup, or pick a file. Homebrew and library entries are added to yours. A backup replaces everything on this phone.</p>
   <textarea class="io" id="ioText" aria-label="Paste homebrew or backup here" placeholder="Paste here"></textarea>
   <div class="actions"><button class="btn solid" type="button" id="doImport">Import pasted text</button><button class="btn quiet" type="button" id="ioPick">Pick a file</button><input id="ioFile" class="vh" type="file" accept=".json,application/json,text/plain" tabindex="-1" aria-hidden="true"></div>
   <p class="err" id="ioErr" hidden></p>
@@ -950,8 +953,9 @@ function doImport(text){
   let o; try{ o=JSON.parse(text); }catch(e){ err.textContent='That text is not a homebrew list or backup. Paste the whole thing, from the first { to the last }.'; err.hidden=false; return; }
   const valid=s=>s&&typeof s.n==='string'&&Number.isInteger(s.l)&&s.l>=0&&s.l<=9;
   if(o.type==='ev-backup'&&Array.isArray(o.chars)&&Array.isArray(o.brew)){
-    delete o.type; S=o; S.ui=S.ui||{tab:'brew'}; S.classes=S.classes||[]; save(); render(); toast('Backup restored'); return;
+    delete o.type; S=o; S.ui=S.ui||{tab:'brew'}; S.classes=S.classes||[]; S.lib=S.lib||{}; save(); render(); toast('Backup restored'); return;
   }
+  if(o&&o.type==='ev-library'){ const r=libImport(o); if(!r){ err.textContent='No species, feats or other entries found in that file.'; err.hidden=false; return; } $('#ioText').value=''; render(); toast(r); return; }
   const arr=Array.isArray(o)?o:(o.spells||[]);
   const good=arr.filter(valid);
   let kAdded=0;
@@ -1033,7 +1037,7 @@ function renderSheet(){
   <label for="n-feats">Feats<textarea class="notes" id="n-feats">${esc(h.notes.feats)}</textarea></label>
   <label for="n-equip">Equipment<textarea class="notes" id="n-equip">${esc(h.notes.equip)}</textarea></label>
   <label for="n-prof">Training and proficiencies<textarea class="notes" id="n-prof">${esc(h.notes.prof)}</textarea></label>
-  <div class="two"><label for="f-species">Species<input id="f-species" type="text" value="${esc(h.species)}" placeholder="Taivari"></label><label for="f-bg">Background<input id="f-bg" type="text" value="${esc(h.bg)}"></label></div></div>
+  <div class="two"><label for="f-species">Species<input id="f-species" type="text" list="dl-species" value="${esc(h.species)}" placeholder="Taivari"><datalist id="dl-species">${(S.lib.species||[]).map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></label><label for="f-bg">Background<input id="f-bg" type="text" value="${esc(h.bg)}"></label></div></div>
   </div></div>
   ${extrasHTML(c,h)}
   <div class="rests"><button class="btn quiet" type="button" id="shShort">Short rest</button><button class="btn solid" type="button" id="shLong">Long rest</button></div>
@@ -1062,6 +1066,119 @@ function renderSheet(){
   $('#f-species').addEventListener('change',e=>{h.species=e.target.value.trim();S2();}); $('#f-bg').addEventListener('change',e=>{h.bg=e.target.value.trim();S2();});
   $('#shShort').addEventListener('click',()=>{shortRest(c);S2();toast('Short rest taken');});
   $('#shLong').addEventListener('click',()=>{longRest(c);S2();toast('Long rest: HP, hit dice, slots and features restored');});
+}
+
+/* ---------- rules library (species now; feats, backgrounds, features plug in as more categories) ---------- */
+const LIBCATS=[['classes','Classes'],['species','Species']];
+const RF={cat:'species',q:'',src:''};
+function libImport(o){
+  let tot=[],n=0;
+  for(const [k,label] of LIBCATS){
+    const arr=Array.isArray(o[k])?o[k].filter(x=>x&&typeof x.n==='string'&&x.n.trim()):[]; if(!arr.length) continue;
+    const cur=S.lib[k]=S.lib[k]||[]; let add=0,upd=0;
+    for(const x of arr){
+      const e={id:String(x.id||k.slice(0,2)+'-'+uid()).slice(0,80),n:x.n.trim().slice(0,80),base:String(x.base||x.n).slice(0,60),var:String(x.var||'').slice(0,60),src:String(x.src||'').slice(0,20),size:String(x.size||'').slice(0,40),speed:String(x.speed||'').slice(0,120),ab:String(x.ab||'').slice(0,300),intro:String(x.intro||''),traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>({n:t.n.slice(0,80),x:String(t.x||'')}))};
+      if(k==='classes') Object.assign(e,classEntry(x));
+      const i=cur.findIndex(y=>y.id===e.id); if(i>=0){ cur[i]=e; upd++; } else { cur.push(e); add++; }
+    }
+    tot.push(`${add} ${add===1&&k==='classes'?'class':label.toLowerCase()} added`+(upd?`, ${upd} updated`:'')); n+=add+upd;
+  }
+  if(!n) return '';
+  save(); return tot.join(', ');
+}
+function libCount(){ return LIBCATS.reduce((a,[k])=>a+(S.lib[k]||[]).length,0); }
+function classEntry(x){
+  const sec=t=>({n:String(t.n||'').slice(0,80),x:String(t.x||'')});
+  const max=m=>m&&typeof m==='object'?Object.fromEntries(Object.entries(m).map(([k,v])=>[+k,+v||0])):0;
+  return {cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'int',prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
+    saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>ABIL[a]),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
+    choice:x.choice&&Array.isArray(x.choice.opts)?{label:String(x.choice.label||'Choice').slice(0,40),opts:x.choice.opts.map(o=>String(o).slice(0,40))}:null,
+    traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||''),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
+    ref:(Array.isArray(x.ref)?x.ref:[]).filter(t=>t&&typeof t.n==='string').map(sec)};
+}
+function renderRules(){
+  const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>(S.lib[k]||[]).length);
+  if(!cats.length){
+    el.innerHTML=`<h3 class="sec" style="margin-top:4px">Rules library</h3><p class="lead">Classes, species and later feats and backgrounds live here. They are not built into the app. Load them from a library file, the same way you load spells. Entries stay on this phone and are included in your backup.</p>
+    <div class="actions"><button class="btn solid" type="button" id="rlPick">Pick a library file</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>`;
+    el.dataset.built=''; bindRlFile(el); return;
+  }
+  if(!cats.some(([k])=>k===RF.cat)) RF.cat=cats[0][0];
+  const word=RF.cat==='classes'?'classes':'species', key=cats.map(c=>c[0]).join()+'/'+RF.cat;
+  if(el.dataset.built!==key){
+    el.innerHTML=`${cats.length>1?`<div class="castrow" style="margin:4px 0 10px">${cats.map(([k,l])=>`<button class="chip" type="button" data-cat="${k}" aria-pressed="${k===RF.cat}">${l}</button>`).join('')}</div>`:''}
+    <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="rq" type="search" value="${esc(RF.q)}" placeholder="Search ${word} and features" autocomplete="off" aria-label="Search the rules library"></div>
+    <div class="frow"><select id="rsrc" aria-label="Source"></select></div>
+    <div class="count"><span id="rcnt"></span></div><div id="rlist"></div>
+    <div class="actions" style="margin-top:18px"><button class="btn quiet" type="button" id="rlPick">Add or update library</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>
+    <div class="actions"><button class="btn quiet" type="button" id="rlDel">Remove all ${word}</button></div><div id="rlDelBox"></div>`;
+    el.dataset.built=key;
+    el.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{ RF.cat=b.dataset.cat; RF.q=''; RF.src=''; renderRules(); }));
+    $('#rq').addEventListener('input',e=>{RF.q=e.target.value;listRules();});
+    $('#rsrc').addEventListener('change',e=>{RF.src=e.target.value;listRules();});
+    $('#rlDel').addEventListener('click',()=>{ const b=$('#rlDelBox'); b.innerHTML='<p class="err">Remove all '+word+' from the library? Features already on characters stay. You can import the file again later.</p><div class="actions"><button class="btn quiet" type="button" id="rdNo">Keep them</button><button class="btn blood" type="button" id="rdYes">Remove all</button></div>'; $('#rdNo').addEventListener('click',()=>b.innerHTML=''); $('#rdYes').addEventListener('click',()=>{ S.lib[RF.cat]=[]; save(); el.dataset.built=''; render(); toast('Removed'); }); });
+    bindRlFile(el);
+  }
+  const srcs=Array.from(new Set((S.lib[RF.cat]||[]).map(x=>x.src).filter(Boolean))).sort();
+  $('#rsrc').innerHTML='<option value="">All sources</option>'+srcs.map(x=>`<option ${x===RF.src?'selected':''}>${esc(x)}</option>`).join('');
+  listRules();
+}
+function bindRlFile(el){
+  $('#rlPick').addEventListener('click',()=>{ const i=$('#rlFile'); i.value=''; i.click(); });
+  $('#rlFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{
+    const er=$('#rlErr'); er.hidden=true; let o; try{ o=JSON.parse(String(r.result)); }catch(x){ er.textContent='That file is not a library file.'; er.hidden=false; return; }
+    const m=o&&o.type==='ev-library'?libImport(o):''; if(!m){ er.textContent='No classes, species or other entries found in that file.'; er.hidden=false; return; }
+    el.dataset.built=''; render(); toast(m); }; r.readAsText(f); });
+}
+function listRules(){
+  const q=RF.q.trim().toLowerCase(), box=$('#rlist'); if(!box) return;
+  const isC=RF.cat==='classes';
+  let list=(S.lib[RF.cat]||[]).filter(x=>(!RF.src||x.src===RF.src)&&(!q||x.n.toLowerCase().includes(q)||x.traits.concat(x.ref||[]).some(t=>t.n.toLowerCase().includes(q)||t.x.toLowerCase().includes(q))));
+  $('#rcnt').textContent=list.length+' '+(isC?(list.length===1?'class':'classes'):'species')+(q?' match':'');
+  if(!list.length){ box.innerHTML='<div class="empty"><b>Nothing found</b>Try fewer letters or clear the source filter.</div>'; return; }
+  const groups={}; list.forEach(x=>(groups[x.base]=groups[x.base]||[]).push(x));
+  box.innerHTML=Object.keys(groups).sort().map(b=>{ const g=groups[b].sort((a,c)=>a.n.localeCompare(c.n));
+    return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?CASTERS[x.caster]:[x.size,x.speed].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`; }).join('');
+  box.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>isC?openClassEntry(b.dataset.sp):openSpecies(b.dataset.sp)));
+}
+function openClassEntry(id){
+  const x=(S.lib.classes||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  const on=c?sheetOf(c).ft.find(f=>f.lib===x.id&&f.opt):null;
+  const fold=(title,body,tag)=>`<details class="libsec"><summary>${tag?`<span class="tag">${tag}</span>`:''}${esc(title)}</summary><div class="desc">${md(body)}</div></details>`;
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">Class${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  ${x.intro?`<div class="desc">${md(x.intro)}</div>`:''}
+  ${c?`<div class="f">${x.choice?`<label for="clOpt">${esc(x.choice.label)}<select id="clOpt">${x.choice.opts.map(o=>`<option ${on&&on.opt===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`:''}</div>
+  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}. Features you wrote yourself stay. After levelling up, tap this again.</p>`:''}
+  <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
+  ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
+    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,$('#clOpt')?.value||''); save(); closeSheet(); toast(x.cls+' added: '+n+' features'); setTab('sheet'); });
+  });
+}
+function addClass(c,x,opt){
+  const h=sheetOf(c);
+  if(!cclass(x.cls)&&!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:x.abil,prep:x.prep,full:!!x.list,spells:x.list?all().filter(s=>s.c.includes(x.list)).map(s=>s.id):[]});
+  c.cls=x.cls; c.abil=x.abil; c.score=h.ab[x.abil]||c.score;
+  x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; });
+  const used={}; h.ft.forEach(f=>{ if(f.lib&&f.lib.startsWith('cl-')) used[f.n]=f.used||0; });
+  h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('cl-')));
+  const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||t.opt===opt));
+  list.forEach(t=>{ let max=0; if(t.max) Object.keys(t.max).map(Number).sort((a,b)=>a-b).forEach(l=>{ if(l<=c.level) max=t.max[l]; });
+    h.ft.push({n:t.n,src:t.sub?'Subclass':'Class',lvl:t.lvl,max,used:Math.min(max,used[t.n]||0),rest:t.rest,x:t.x,lib:x.id,opt:t.opt}); });
+  return list.length;
+}
+function openSpecies(id){
+  const x=(S.lib.species||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">Species${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  <dl class="stats"><div><dt>Size</dt><dd>${esc(x.size||'—')}</dd></div><div><dt>Speed</dt><dd>${esc(x.speed||'—')}</dd></div>${x.ab?`<div class="wide"><dt>Ability scores</dt><dd>${esc(x.ab)}</dd></div>`:''}</dl>
+  ${c?`<div class="actions"><button class="btn solid" type="button" id="spAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">Sets the Species field and speed, and adds each trait to the Features list. Traits from a species added before are replaced. Ability scores and uses are left for you to set.</p>`:''}
+  <div class="desc">${x.intro?md(x.intro):''}${x.traits.map(t=>`<h3 class="sec" style="font-size:18px;margin-top:16px">${esc(t.n)}</h3>${md(t.x)}`).join('')}</div>`,p=>{
+    $('#spAdd')?.addEventListener('click',()=>{
+      const h=sheetOf(c); h.species=x.n; const m=/(\d+)\s*ft/.exec(x.speed||''); if(m) h.speed=+m[1];
+      h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('sp-')));
+      x.traits.forEach(t=>h.ft.push({n:t.n,src:'Species',lvl:1,max:0,used:0,rest:'',x:t.x,lib:x.id}));
+      save(); closeSheet(); toast(x.n+' added: '+x.traits.length+' traits'); setTab('sheet');
+    });
+  });
 }
 function openItem(kind,idx){
   const c=me(), h=sheetOf(c), list=kind==='wpn'?h.wpn:h.ft, isNew=idx==='new', it=isNew?(kind==='wpn'?{n:'',atk:'',dmg:'',notes:''}:{n:'',src:'Class',lvl:c.level,max:0,used:0,rest:'',x:''}):list[+idx];
@@ -1487,7 +1604,7 @@ document.addEventListener('click',e=>{
 });
 document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.v)));
 $('#whoBtn').addEventListener('click',()=>openChars(null));
-setTab(['sheet','spells','book','slots','brew','world'].includes(S.ui.tab)?S.ui.tab:'spells');
+setTab(['sheet','spells','book','slots','brew','world','rules'].includes(S.ui.tab)?S.ui.tab:'spells');
 })();
 </script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
