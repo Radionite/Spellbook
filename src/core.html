@@ -684,7 +684,7 @@ function renderSheet(){
   const h=sheetOf(c), pb=prof(c.level), mod=k=>md5(h.ab[k]||10);
   const sv=k=>mod(k)+(h.sv[k]?pb:0), sk=([n,k])=>mod(k)+(h.sk[n]===2?pb*2:h.sk[n]===1?pb:0);
   const perc=10+sk(['Perception','wis']), hpw=Math.max(0,Math.min(100,Math.round(100*h.hp.cur/Math.max(1,h.hp.max))));
-  const die=HD[c.cls]||(cclass(c.cls)?8:8);
+  const die=HD[c.cls]||cclass(c.cls)?.hd||8;
   el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:0"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)} ${c.level}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
     <div class="castrow" style="margin:0"><button class="chip" type="button" id="insp" aria-pressed="${!!h.insp}">${h.insp?'✦ ':''}Heroic Inspiration</button>${c.level<20?'<button class="chip" type="button" id="lvlUp">Level up</button>':''}</div></div>
   <div class="shgrid"><div class="col">
@@ -772,20 +772,34 @@ function libImport(o){
   save(); return tot.join(', ');
 }
 function libCount(){ return LIBCATS.reduce((a,[k])=>a+(S.lib[k]||[]).length,0); }
+/*PDFCLASS*/
+let pdfjsP=null;
+function loadPdfjs(){ return pdfjsP=pdfjsP||import(new URL('pdf.min.mjs',document.baseURI).href).then(m=>{ m.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.mjs',document.baseURI).href; return m; }).catch(e=>{ pdfjsP=null; throw e; }); }
+// Read a class PDF on this phone. Nothing is sent anywhere.
+async function readClassPdf(file){
+  const lib=await loadPdfjs();
+  const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  const pages=[];
+  for(let i=1;i<=Math.min(doc.numPages,60);i++){ const pg=await doc.getPage(i), vp=pg.getViewport({scale:1}), tc=await pg.getTextContent(); pages.push({n:i,width:vp.width,height:vp.height,items:pdfItems(tc.items,vp.height)}); }
+  const meta=await doc.getMetadata().catch(()=>null);
+  const e=parseClassPdf(pages,(meta&&meta.info&&meta.info.Title)||file.name.replace(/\.pdf$/i,'').split('_')[0]);
+  doc.destroy(); return e;
+}
 function classEntry(x){
   const sec=t=>({n:String(t.n||'').slice(0,80),x:String(t.x||'')});
   const max=m=>m&&typeof m==='object'?Object.fromEntries(Object.entries(m).map(([k,v])=>[+k,+v||0])):0;
-  return {cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'int',prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
-    saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>ABIL[a]),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
-    choice:x.choice&&Array.isArray(x.choice.opts)?{label:String(x.choice.label||'Choice').slice(0,40),opts:x.choice.opts.map(o=>String(o).slice(0,40))}:null,
-    traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||''),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
+  return {cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'',hd:[6,8,10,12].includes(x.hd)?x.hd:8,spellNames:(Array.isArray(x.spellNames)?x.spellNames:[]).map(n=>String(n).toLowerCase()),prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
+    saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>AB.some(y=>y[0]===a)),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
+    choices:(Array.isArray(x.choices)?x.choices:x.choice?[x.choice]:[]).filter(k=>k&&Array.isArray(k.opts)).map(k=>({label:String(k.label||'Choice').slice(0,40),opts:k.opts.map(o=>String(o).slice(0,40))})),
+    traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||'').slice(0,40),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
     ref:(Array.isArray(x.ref)?x.ref:[]).filter(t=>t&&typeof t.n==='string').map(sec)};
 }
 function renderRules(){
   const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>(S.lib[k]||[]).length);
   if(!cats.length){
     el.innerHTML=`<h3 class="sec" style="margin-top:4px">Rules library</h3><p class="lead">Classes, species and later feats and backgrounds live here. They are not built into the app. Load them from a library file, the same way you load spells. Entries stay on this phone and are included in your backup.</p>
-    <div class="actions"><button class="btn solid" type="button" id="rlPick">Pick a library file</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>`;
+    ${pdfUpload('solid')}
+    <div class="actions"><button class="btn quiet" type="button" id="rlPick">Pick a library file</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>`;
     el.dataset.built=''; bindRlFile(el); return;
   }
   if(!cats.some(([k])=>k===RF.cat)) RF.cat=cats[0][0];
@@ -795,7 +809,8 @@ function renderRules(){
     <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="rq" type="search" value="${esc(RF.q)}" placeholder="Search ${word} and features" autocomplete="off" aria-label="Search the rules library"></div>
     <div class="frow"><select id="rsrc" aria-label="Source"></select></div>
     <div class="count"><span id="rcnt"></span></div><div id="rlist"></div>
-    <div class="actions" style="margin-top:18px"><button class="btn quiet" type="button" id="rlPick">Add or update library</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>
+    <div style="margin-top:18px">${pdfUpload('quiet')}</div>
+    <div class="actions"><button class="btn quiet" type="button" id="rlPick">Add or update library</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>
     <div class="actions"><button class="btn quiet" type="button" id="rlDel">Remove all ${word}</button></div><div id="rlDelBox"></div>`;
     el.dataset.built=key;
     el.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{ RF.cat=b.dataset.cat; RF.q=''; RF.src=''; renderRules(); }));
@@ -808,7 +823,19 @@ function renderRules(){
   $('#rsrc').innerHTML='<option value="">All sources</option>'+srcs.map(x=>`<option ${x===RF.src?'selected':''}>${esc(x)}</option>`).join('');
   listRules();
 }
+function pdfUpload(kind){
+  return `<div class="actions"><button class="btn ${kind}" type="button" id="pdfPick">Upload a class PDF</button><input id="pdfFile" class="vh" type="file" accept=".pdf,application/pdf" tabindex="-1" aria-hidden="true"></div>
+  <p class="note">For laserllama classes. On GM Binder, open the class and print it to PDF (“Save as PDF”). The file is read on this phone and not sent anywhere. Check the result against the PDF.</p><p class="err" id="pdfErr" hidden></p>`;
+}
 function bindRlFile(el){
+  $('#pdfPick').addEventListener('click',()=>{ const i=$('#pdfFile'); i.value=''; i.click(); });
+  $('#pdfFile').addEventListener('change',async e=>{ const f=e.target.files[0]; if(!f) return; const btn=$('#pdfPick'); $('#pdfErr').hidden=true; btn.disabled=true; btn.textContent='Reading the PDF…';
+    let entry=null, why='';
+    try{ entry=await readClassPdf(f); if(!entry) why='No class found in that PDF. This reads laserllama class PDFs saved from GM Binder.'; }
+    catch(x){ console.error(x); why='That PDF could not be read. Connect to the internet once for the first upload, then try again.'; }
+    btn.disabled=false; btn.textContent='Upload a class PDF';
+    if(!entry){ const er=$('#pdfErr'); er.textContent=why; er.hidden=false; return; }
+    libImport({type:'ev-library',classes:[entry]}); RF.cat='classes'; RF.q=''; RF.src=''; el.dataset.built=''; render(); openClassEntry(entry.id); });
   $('#rlPick').addEventListener('click',()=>{ const i=$('#rlFile'); i.value=''; i.click(); });
   $('#rlFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{
     const er=$('#rlErr'); er.hidden=true; let o; try{ o=JSON.parse(String(r.result)); }catch(x){ er.textContent='That file is not a library file.'; er.hidden=false; return; }
@@ -828,25 +855,27 @@ function listRules(){
 }
 function openClassEntry(id){
   const x=(S.lib.classes||[]).find(y=>y.id===id); if(!x) return; const c=me();
-  const on=c?sheetOf(c).ft.find(f=>f.lib===x.id&&f.opt):null;
+  const picked=new Set(c?sheetOf(c).ft.filter(f=>f.lib===x.id&&f.opt).map(f=>f.opt):[]), choices=x.choices||[];
   const fold=(title,body,tag)=>`<details class="libsec"><summary>${tag?`<span class="tag">${tag}</span>`:''}${esc(title)}</summary><div class="desc">${md(body)}</div></details>`;
   openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">Class${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   ${x.intro?`<div class="desc">${md(x.intro)}</div>`:''}
-  ${c?`<div class="f">${x.choice?`<label for="clOpt">${esc(x.choice.label)}<select id="clOpt">${x.choice.opts.map(o=>`<option ${on&&on.opt===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`:''}</div>
+  ${c?`<div class="f">${choices.map((k,i)=>`<label for="clOpt${i}">${esc(k.label)}<select id="clOpt${i}" data-clopt>${k.opts.map(o=>`<option ${picked.has(o)?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div>
   <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}. Features you wrote yourself stay. After levelling up, tap this again.</p>`:''}
   <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
   ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
-    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,$('#clOpt')?.value||''); save(); closeSheet(); toast(x.cls+' added: '+n+' features'); setTab('sheet'); });
+    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast(x.cls+' added: '+n+' features'); setTab('sheet'); });
   });
 }
-function addClass(c,x,opt){
+function addClass(c,x,opts){
   const h=sheetOf(c);
-  if(!cclass(x.cls)&&!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:x.abil,prep:x.prep,full:!!x.list,spells:x.list?all().filter(s=>s.c.includes(x.list)).map(s=>s.id):[]});
-  c.cls=x.cls; c.abil=x.abil; c.score=h.ab[x.abil]||c.score;
+  const own=all().filter(s=>(x.list&&s.c.includes(x.list))||(x.spellNames||[]).includes(s.n.toLowerCase())).map(s=>s.id), k=cclass(x.cls);
+  if(k){ k.hd=x.hd; k.spells=Array.from(new Set(k.spells.concat(own))); }
+  else if(!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:ABIL[x.abil]?x.abil:'int',prep:x.prep,hd:x.hd,full:!!x.list,spells:own});
+  c.cls=x.cls; if(x.abil){ c.abil=x.abil; c.score=h.ab[x.abil]||c.score; }
   x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; });
   const used={}; h.ft.forEach(f=>{ if(f.lib&&f.lib.startsWith('cl-')) used[f.n]=f.used||0; });
   h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('cl-')));
-  const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||t.opt===opt));
+  const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||opts.includes(t.opt)));
   list.forEach(t=>{ let max=0; if(t.max) Object.keys(t.max).map(Number).sort((a,b)=>a-b).forEach(l=>{ if(l<=c.level) max=t.max[l]; });
     h.ft.push({n:t.n,src:t.sub?'Subclass':'Class',lvl:t.lvl,max,used:Math.min(max,used[t.n]||0),rest:t.rest,x:t.x,lib:x.id,opt:t.opt}); });
   return list.length;
@@ -1007,7 +1036,7 @@ function openThing(kind,idx){
   });
 }
 function openLevelUp(c){
-  const h=sheetOf(c), die=HD[c.cls]||8, con=md5(h.ab.con||10), avg=Math.max(1,Math.floor(die/2)+1+con), nl=c.level+1;
+  const h=sheetOf(c), die=HD[c.cls]||cclass(c.cls)?.hd||8, con=md5(h.ab.con||10), avg=Math.max(1,Math.floor(die/2)+1+con), nl=c.level+1;
   const nxt=Object.assign({},c,{level:nl});
   const before=topLevel(c), after=topLevel(nxt), pbB=prof(c.level), pbA=prof(nl);
   const row=(a,b)=>`<li><span class="t" style="font-size:16.5px">${a}</span><span>${b}</span></li>`;

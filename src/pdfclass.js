@@ -1,0 +1,182 @@
+/* ---------- read a class from a laserllama / GM Binder style PDF ----------
+   pages: [{n, width, height, items:[{x, y (from top), h, w, s, f}]}]
+   Headings are told apart by text size: chapter (19), section (15), feature (13). */
+function pdfItems(textItems, pageHeight){
+  const seen=new Set(), out=[];
+  for(const it of textItems){
+    // GM Binder heading fonts store their letters in the private use area (U+F0xx)
+    const s=it.str.replace(/[\uf000-\uf0ff]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xf000));
+    if(!s) continue;
+    const x=it.transform[4], y=pageHeight-it.transform[5], k=Math.round(x)+','+Math.round(y)+s;
+    if(seen.has(k)) continue; seen.add(k); // headings are often printed twice on top of each other
+    out.push({x,y,h:it.height,w:it.width,s,f:it.fontName});
+  }
+  return out;
+}
+function parseClassPdf(pages, docTitle){
+  const ORDRE=/^(\d{1,2})(st|nd|rd|th)$/, clean=s=>s.replace(/\s+/g,' ').trim();
+  const join=its=>{ let s='',e=null; for(const a of its){ if(e!==null&&a.x-e>Math.max(a.h,7)*0.17&&!s.endsWith(' ')&&!a.s.startsWith(' ')) s+=' '; s+=a.s; e=a.x+a.w; } return clean(s); };
+  const rows=(its,tol)=>{ const L=[]; its.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(a=>{ const l=L.find(l=>Math.abs(l.y-a.y)<tol); if(l) l.it.push(a); else L.push({y:a.y,it:[a]}); }); L.forEach(l=>l.it.sort((a,b)=>a.x-b.x)); return L.sort((a,b)=>a.y-b.y); };
+
+  // 1. the level table spans the page, so take it out before splitting into columns
+  let table=null; const skip=new Set();
+  for(const p of pages){
+    const head=rows(p.items,4).find(l=>/^Level\b.*\bFeatures\b/.test(join(l.it)));
+    if(!head) continue;
+    const firsts=p.items.filter(a=>ORDRE.test(a.s.trim())&&a.y>head.y&&a.x<head.it[0].x+20).sort((a,b)=>a.y-b.y);
+    const lv=firsts.filter(a=>+a.s.match(/\d+/)[0]<=20); if(lv.length<10) continue;
+    const top=head.y-14, bottom=lv[lv.length-1].y+6;
+    const all=p.items.filter(a=>a.y>=top&&a.y<=bottom); all.forEach(a=>skip.add(a));
+    // header words, merged when they sit above each other ("Channel" / "Divinity")
+    const cols=[];
+    all.filter(a=>a.y<lv[0].y-5&&a.s.trim()).sort((a,b)=>a.y-b.y).forEach(a=>{
+      const parts=[]; const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m;
+      while((m=re.exec(a.s))) parts.push({s:m[0],c:a.x+step*(m.index+m[0].length/2)});
+      parts.forEach(w=>{ const col=cols.find(k=>Math.abs(k.c-w.c)<9); if(col) col.t+=' '+w.s; else cols.push({t:w.s,c:w.c}); });
+    });
+    cols.sort((a,b)=>a.c-b.c);
+    const data=lv.map(f=>{ const cells={}; const words=[];
+      all.filter(a=>Math.abs(a.y-f.y)<5).sort((a,b)=>a.x-b.x).forEach(a=>{ const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m; while((m=re.exec(a.s))) words.push({s:m[0],c:a.x+step*(m.index+m[0].length/2),x:a.x+step*m.index,e:a.x+step*(m.index+m[0].length)}); });
+      const fi=cols.findIndex(k=>/^Features$/i.test(k.t)); const pb=words.findIndex(w=>/^\+\d$/.test(w.s));
+      const after=cols[fi+1]?cols[fi+1].c-14:1e4;
+      cells.features=words.slice(pb+1).filter(w=>w.c<after).map(w=>w.s).join(' ');
+      words.filter(w=>w.c>=after).forEach(w=>{ let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=w.s; });
+      return {lvl:+f.s.match(/\d+/)[0],cells};
+    });
+    table={cols:cols.map(k=>k.t),rows:data}; break;
+  }
+
+  // 2. every other line, in reading order: page by page, left column then right
+  const lines=[];
+  pages.forEach(p=>{ const mid=p.width/2-6;
+    [0,1].forEach(col=>{
+      const its=p.items.filter(a=>!skip.has(a)&&(a.x<mid?0:1)===col&&a.y<p.height-55);
+      const left=col?mid+23:47;
+      rows(its,4).forEach(l=>{ const t=join(l.it); if(!t) return; const h=Math.max(...l.it.map(a=>a.h));
+        lines.push({t,h,y:l.y,x:l.it[0].x-left,f:l.it[0].f,it:l.it,page:p.n,col,left}); });
+    });
+  });
+  const kind=l=>l.h>=17&&l.h<30?1:l.h>=13.6&&l.h<17?2:l.h>=12.2&&l.h<13.6?3:0;
+
+  // 3. heading tree: chapter > section > feature
+  const chapters=[]; let ch=null, sec=null, fe=null, prevKind=0;
+  for(const l of lines){
+    const k=kind(l);
+    if(k){
+      const node={t:l.t,lines:[],kids:[]};
+      const last=k===1?ch:k===2?sec:fe;
+      if(prevKind===k&&last&&!last.lines.length) last.t+=' '+l.t; // heading wrapped onto two lines
+      else if(k===1){ ch=node; chapters.push(ch); sec=fe=null; }
+      else if(k===2&&ch){ sec=node; ch.kids.push(sec); fe=null; }
+      else if(k===3&&ch){ fe=node; if(sec) sec.kids.push(fe); else ch.kids.push(Object.assign(fe,{loose:true})); }
+      prevKind=k; continue;
+    }
+    prevKind=0;
+    const to=fe||sec||ch; if(to) to.lines.push(l);
+  }
+  const feat=chapters.find(c=>/^class features$/i.test(c.t));
+  if(!feat) return null;
+
+  // lines back to paragraphs, small tables and italic sub-titles
+  const toText=ls=>{
+    const out=[]; let buf='', prev=null, tbl=null;
+    const push=()=>{ if(buf) out.push(buf); buf=''; if(tbl){ out.push(tbl.join('\n')); tbl=null; } };
+    ls.forEach(l=>{
+      let t=l.t.replace(/(\S) ?\bll\b/g,'$1 (LL)');
+      if(l.h<7) return;
+      if(/^\d+\w\w-level .* feature$/i.test(t)) return;
+      if(l.h>=9.3&&l.h<10.2){ // table rows
+        const m=t.match(/^(\d{1,2}(?:st|nd|rd|th))\s+(.+)$/);
+        if(m){ if(!tbl){ if(buf){ out.push(buf); buf=''; } tbl=['| Level | Spells |','|---|---|']; } tbl.push('| '+m[1]+' | '+m[2]+' |'); }
+        else if(!/level/i.test(t)){ if(tbl) push(); if(buf){ out.push(buf); buf=''; } out.push(t); }
+        else if(!/spells/i.test(t)) out.push(t);
+        prev=l; return;
+      }
+      if(tbl) push();
+      const label=t.match(/^([A-Z][A-Za-z' ]{1,40}[.:])(\s|$)/);
+      const starts=!buf||/[.!?:]$/.test(buf);
+      const bold=starts&&label&&l.it[0].f!==(l.it[l.it.length-1].f)||/^(Hit Dice|Hit Points at|Armor:|Weapons:|Tools:|Saving Throws|Skills:|\(a\))/.test(t);
+      const gap=prev&&(prev.col!==l.col||prev.page!==l.page?false:l.y-prev.y>l.h*1.5);
+      const indent=l.x>5&&/[.!?:]$/.test(buf);
+      if(buf&&(gap||indent||bold)){ out.push(buf); buf=''; }
+      if(bold&&label) t='**'+label[1]+'**'+t.slice(label[1].length);
+      buf+=(buf?' ':'')+t; prev=l;
+    });
+    push(); return out.join('\n\n');
+  };
+  const full=n=>[toText(n.lines)].concat(n.kids.map(k=>'**'+k.t+'**\n\n'+toText(k.lines))).filter(Boolean).join('\n\n');
+
+  // 4. features
+  const tableLevel=name=>{ if(!table) return 0; const r=table.rows.find(r=>r.cells.features.toLowerCase().includes(name.toLowerCase())); return r?r.lvl:0; };
+  const textLevel=s=>{ const m=s.match(/(\d{1,2})(?:st|nd|rd|th)[- ]level/i); return m?+m[1]:0; };
+  const traits=[], ref=[], choices=[], options=[];
+  const add=(n,lvl,x,opt,sub)=>{ if(!x) return; const t={n,lvl:lvl||1,x,opt:opt||'',sub:!!sub};
+    if(/once you (?:have )?use[d]? this (?:feature|ability)[^.]*?(long rest|short or long rest)/i.test(x.replace(/\n/g,' '))){ t.max={[t.lvl]:1}; t.rest=/short or long rest/i.test(x)?'sr':'lr'; }
+    traits.push(t); };
+  feat.kids.forEach(s=>{
+    if(s.loose){ ref.push({n:s.t,x:full(s)}); return; }
+    const intro=toText(s.lines);
+    const isChoice=s.kids.length>1&&/\bchoose (?:a|an|one)\b/i.test(intro)&&/\b(below|following)\b/i.test(intro);
+    if(isChoice){
+      choices.push({label:s.t,opts:s.kids.map(k=>k.t)}); s.kids.forEach(k=>options.push(k.t));
+      s.kids.forEach(k=>add(s.t+': '+k.t,tableLevel(s.t)||textLevel(intro),toText(k.lines),k.t));
+      return;
+    }
+    const tied=s.kids.filter(k=>options.some(o=>k.t.includes(o)));
+    if(tied.length>1){ const lvl=tableLevel(s.t)||textLevel(intro); tied.forEach(k=>add(k.t,lvl,toText(k.lines),options.find(o=>k.t.includes(o)))); return; }
+    const x=full(s); add(s.t,tableLevel(s.t)||textLevel(x),x);
+  });
+
+  // 5. subclasses: any later chapter whose sections hold features
+  chapters.slice(chapters.indexOf(feat)+1).forEach(c=>{
+    const subs=c.kids.filter(s=>!s.loose&&s.kids.some(k=>k.lines.slice(0,2).some(l=>/-level .* feature$/i.test(l.t))));
+    if(!subs.length) return;
+    choices.push({label:c.t.replace(/s$/,''),opts:subs.map(s=>s.t)});
+    subs.forEach(s=>s.kids.forEach(k=>{
+      const tag=k.lines.slice(0,2).map(l=>l.t).find(t=>/-level .* feature$/i.test(t));
+      add(k.t,textLevel(tag||''),toText(k.lines),s.t,true);
+    }));
+  });
+
+  // 6. spell list: two narrow lists side by side in each column
+  const spellNames=[];
+  const start=lines.findIndex(l=>kind(l)===1&&/spell list$/i.test(l.t));
+  if(start>=0){
+    const end=lines.findIndex((l,i)=>i>start&&kind(l)===1);
+    const body=lines.slice(start+1,end<0?lines.length:end);
+    const first=body.findIndex(l=>/(Cantrips|\d\w\w-Level)/.test(l.t));
+    const cells=[];
+    body.slice(Math.max(0,first)).forEach(l=>{ if(kind(l)) return;
+      const halves=[l.it.filter(a=>a.x-l.left<105),l.it.filter(a=>a.x-l.left>=105)];
+      halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\bll\b/g,'$1 (LL)'); if(t&&t!=='(LL)'&&h.some(a=>a.h>=8)) cells.push({t,k:[l.page,l.col,i,l.y]}); }); });
+    cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
+    const lists={}; let cur=null;
+    cells.forEach(c=>{ const m=c.t.match(/^(Cantrips|\d\w\w-Level)/); if(m){ cur=m[1]; lists[cur]=lists[cur]||[]; } else if(cur){ lists[cur].push(c.t); spellNames.push(c.t.replace(/\s*(\(.*?\)|\*+)/g,'').trim().toLowerCase()); } });
+    const order=Object.keys(lists).sort((a,b)=>(parseInt(a)||0)-(parseInt(b)||0));
+    if(order.length) ref.push({n:'Spell list',x:order.map(k=>'**'+k+':** '+lists[k].join(', ')).join('\n\n')});
+  }
+
+  // 7. numbers the sheet needs
+  const everything=traits.map(t=>t.x).concat(ref.map(r=>r.x)).join('\n').replace(/\*\*/g,'');
+  const flat=everything.replace(/\s+/g,' ');
+  const name=clean((docTitle||'').split('|')[0]).replace(/^(.+?)\1+$/,'$1')||(chapters[0]?chapters[0].t.replace(/^The /,''):'Imported class');
+  const KEY={strength:'str',dexterity:'dex',constitution:'con',intelligence:'int',wisdom:'wis',charisma:'cha'};
+  const sv=(flat.match(/Saving Throws:\s*(\w+),?\s*(?:and )?(\w+)?/i)||[]).slice(1).map(w=>KEY[(w||'').toLowerCase()]).filter(Boolean);
+  const hd=+(flat.match(/Hit Dic?e:\s*1d(\d+)/i)||[])[1]||8;
+  const ab=(flat.match(/(Intelligence|Wisdom|Charisma) is your spellcasting ability/i)||[])[1];
+  const has=c=>table&&table.cols.includes(c);
+  const caster=has('9th')?'full':has('5th')?'half':has('4th')?'third':table&&table.cols.some(c=>/slot level/i.test(c))?'pact':'none';
+  const prep=caster==='none'?'none':/level \+ your \w+ modifier/i.test(flat)?'modlevel':/half your \w+ level/i.test(flat)?'modhalf':'none';
+  if(table){
+    table.cols.forEach(c=>{ const t=traits.find(t=>t.n.toLowerCase()===c.toLowerCase()); if(!t) return;
+      const max={}; table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[c]||'')) max[r.lvl]=+r.cells[c]; });
+      if(Object.keys(max).length){ t.max=max; t.rest=/all (?:expended )?uses when you finish a short or long rest/i.test(t.x)?'sr':'lr'; } });
+    const cols=table.cols.filter(c=>!/^(level|features)$/i.test(c));
+    ref.unshift({n:'Level table',x:'| Level | Features | '+cols.join(' | ')+' |\n|---|---|'+cols.map(()=>'---|').join('')+'\n'+table.rows.map(r=>'| '+r.lvl+' | '+r.cells.features+' | '+cols.map(c=>c==='PB'?'+'+(2+Math.floor((r.lvl-1)/4)):r.cells[c]||'—').join(' | ')+' |').join('\n')});
+  }
+  traits.sort((a,b)=>a.lvl-b.lvl);
+  if(!traits.length) return null;
+  const base=name.replace(/^(Alternate|Revised) /i,'');
+  return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,choices,traits,ref,intro:''};
+}
+if(typeof module!=='undefined') module.exports={parseClassPdf,pdfItems};
