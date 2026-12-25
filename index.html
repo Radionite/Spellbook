@@ -1166,7 +1166,7 @@ function parseClassPdf(pages, docTitle){
     const to=fe||sec||ch; if(to) to.lines.push(l);
   }
   const feat=chapters.find(c=>/^class features$/i.test(c.t));
-  if(!feat) return null;
+  // without "Class Features" it may be an expansion: extra subclasses and options for a class
 
   // lines back to paragraphs, small tables and italic sub-titles
   const toText=ls=>{
@@ -1188,7 +1188,7 @@ function parseClassPdf(pages, docTitle){
             tbl=['| Level | '+names.join(' | ')+' |','|---|'+names.map(()=>'---|').join('')]; }
           tbl.push('| '+m[1]+' | '+cells.join(' | ')+' |'); }
         else if(!/level/i.test(t)){ if(tbl) push(); if(buf){ out.push(buf); buf=''; } out.push(t); }
-        else if(!/spells/i.test(t)) out.push(t);
+        else if(!/spells?\b/i.test(t)) out.push(t);
         prev=l; return;
       }
       if(tbl) push();
@@ -1206,13 +1206,14 @@ function parseClassPdf(pages, docTitle){
   const full=n=>[toText(n.lines)].concat(n.kids.map(k=>'**'+k.t+'**\n\n'+toText(k.lines))).filter(Boolean).join('\n\n');
 
   // 4. features
+  const after=feat?chapters.slice(chapters.indexOf(feat)+1):chapters;
   const tableLevel=name=>{ if(!table) return 0; const r=table.rows.find(r=>r.cells.features.toLowerCase().includes(name.toLowerCase())); return r?r.lvl:0; };
   const textLevel=s=>{ const m=s.match(/(\d{1,2})(?:st|nd|rd|th)[- ]level/i); return m?+m[1]:0; };
   const traits=[], ref=[], choices=[], options=[];
   const add=(n,lvl,x,opt,sub)=>{ if(!x) return; const t={n,lvl:lvl||1,x,opt:opt||'',sub:!!sub};
     if(/once you (?:have )?use[d]? this (?:feature|ability)[^.]*?(long rest|short or long rest)/i.test(x.replace(/\n/g,' '))){ t.max={[t.lvl]:1}; t.rest=/short or long rest/i.test(x)?'sr':'lr'; }
     traits.push(t); };
-  feat.kids.forEach(s=>{
+  (feat?feat.kids:[]).forEach(s=>{
     if(s.loose){ ref.push({n:s.t,x:full(s)}); return; }
     const intro=toText(s.lines);
     const isChoice=s.kids.length>1&&/\bchoose (?:a|an|one)\b/i.test(intro)&&/\b(below|following)\b/i.test(intro);
@@ -1227,7 +1228,7 @@ function parseClassPdf(pages, docTitle){
   });
 
   // 5. subclasses: any later chapter whose sections hold features
-  chapters.slice(chapters.indexOf(feat)+1).forEach(c=>{
+  after.forEach(c=>{
     const subs=c.kids.filter(s=>!s.loose&&s.kids.some(k=>k.lines.slice(0,2).some(l=>/-level .* feature$/i.test(l.t))));
     if(!subs.length) return;
     choices.push({label:c.t.replace(/s$/,''),opts:subs.map(s=>s.t)});
@@ -1238,8 +1239,10 @@ function parseClassPdf(pages, docTitle){
   });
 
   // other chapters (lists of options the class learns) are kept for reference
-  chapters.slice(chapters.indexOf(feat)+1).forEach(c=>{
+  after.forEach(c=>{
+    if(!feat&&/expanded/i.test(c.t)) return; // the introduction
     if(/spell list$/i.test(c.t)||choices.some(k=>k.label===c.t.replace(/s$/,''))) return;
+    if(!feat&&!c.kids.length) return;
     const x=full(c); if(x) ref.push({n:c.t,x});
   });
 
@@ -1282,6 +1285,11 @@ function parseClassPdf(pages, docTitle){
   const known={}; const kc=table&&table.cols.find(c=>/^(spells|spells known)$/i.test(c));
   if(kc) table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[kc]||'')) known[r.lvl]=+r.cells[kc]; });
   traits.sort((a,b)=>a.lvl-b.lvl);
+  if(!feat){
+    const cls=clean(name.replace(/[:(\-–]?\s*\bexpanded\b\)?/i,''));
+    if(!choices.length||!traits.length) return null;
+    return {id:'cl-'+cls.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-expanded',ext:true,n:cls+': Expanded',base:cls,var:cls+': Expanded',src:'PDF',cls,hd:8,caster:'none',abil:'',prep:'none',list:'',saves:[],skills:[],spellNames:[],known:{},choices,traits,ref,intro:''};
+  }
   if(!traits.length) return null;
   const base=name.replace(/^(Alternate|Revised) /i,'');
   return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,known,choices,traits,ref,intro:''};
@@ -1303,7 +1311,7 @@ async function readClassPdf(file){
 function classEntry(x){
   const sec=t=>({n:String(t.n||'').slice(0,80),x:String(t.x||'')});
   const max=m=>m&&typeof m==='object'?Object.fromEntries(Object.entries(m).map(([k,v])=>[+k,+v||0])):0;
-  return {cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'',hd:[6,8,10,12].includes(x.hd)?x.hd:8,known:x.known&&typeof x.known==='object'?Object.fromEntries(Object.entries(x.known).map(([k,v])=>[+k,+v||0])):{},spellNames:(Array.isArray(x.spellNames)?x.spellNames:[]).map(n=>String(n).toLowerCase()),prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
+  return {ext:!!x.ext,cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'',hd:[6,8,10,12].includes(x.hd)?x.hd:8,known:x.known&&typeof x.known==='object'?Object.fromEntries(Object.entries(x.known).map(([k,v])=>[+k,+v||0])):{},spellNames:(Array.isArray(x.spellNames)?x.spellNames:[]).map(n=>String(n).toLowerCase()),prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
     saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>AB.some(y=>y[0]===a)),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
     choices:(Array.isArray(x.choices)?x.choices:x.choice?[x.choice]:[]).filter(k=>k&&Array.isArray(k.opts)).map(k=>({label:String(k.label||'Choice').slice(0,40),opts:k.opts.map(o=>String(o).slice(0,40))})),
     traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||'').slice(0,40),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
@@ -1346,7 +1354,7 @@ function bindRlFile(el){
   $('#pdfPick').addEventListener('click',()=>{ const i=$('#pdfFile'); i.value=''; i.click(); });
   $('#pdfFile').addEventListener('change',async e=>{ const f=e.target.files[0]; if(!f) return; const btn=$('#pdfPick'); $('#pdfErr').hidden=true; btn.disabled=true; btn.textContent='Reading the PDF…';
     let entry=null, why='';
-    try{ entry=await readClassPdf(f); if(!entry) why='No class found in that PDF. This reads laserllama class PDFs saved from GM Binder.'; }
+    try{ entry=await readClassPdf(f); if(!entry) why='No class or subclasses found in that PDF. This reads laserllama class and expansion PDFs saved from GM Binder.'; }
     catch(x){ console.error(x); why='That PDF could not be read. Connect to the internet once for the first upload, then try again.'; }
     btn.disabled=false; btn.textContent='Upload a class PDF';
     if(!entry){ const er=$('#pdfErr'); er.textContent=why; er.hidden=false; return; }
@@ -1365,32 +1373,46 @@ function listRules(){
   if(!list.length){ box.innerHTML='<div class="empty"><b>Nothing found</b>Try fewer letters or clear the source filter.</div>'; return; }
   const groups={}; list.forEach(x=>(groups[x.base]=groups[x.base]||[]).push(x));
   box.innerHTML=Object.keys(groups).sort().map(b=>{ const g=groups[b].sort((a,c)=>a.n.localeCompare(c.n));
-    return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?CASTERS[x.caster]:[x.size,x.speed].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`; }).join('');
+    return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?(x.ext?'Expansion':CASTERS[x.caster]):[x.size,x.speed].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`; }).join('');
   box.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>isC?openClassEntry(b.dataset.sp):openSpecies(b.dataset.sp)));
 }
+// a class together with every expansion uploaded for it
+function withExpansions(x){
+  const same=(S.lib.classes||[]).filter(y=>y!==x&&y.ext&&y.cls.toLowerCase()===x.cls.toLowerCase());
+  if(x.ext||!same.length) return x;
+  const choices=(x.choices||[]).map(k=>({label:k.label,opts:k.opts.slice()}));
+  same.forEach(e=>(e.choices||[]).forEach(k=>{ const have=choices.find(h=>h.label.toLowerCase()===k.label.toLowerCase()); if(have) have.opts=Array.from(new Set(have.opts.concat(k.opts))); else choices.push(k); }));
+  return Object.assign({},x,{choices,traits:x.traits.concat(...same.map(e=>e.traits)).sort((a,b)=>a.lvl-b.lvl),ref:x.ref.concat(...same.map(e=>e.ref))});
+}
 function openClassEntry(id){
-  const x=(S.lib.classes||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  let x=(S.lib.classes||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  if(x.ext) x=(S.lib.classes||[]).find(y=>!y.ext&&y.cls.toLowerCase()===x.cls.toLowerCase())||x;
+  x=withExpansions(x);
   const picked=new Set(c?sheetOf(c).ft.filter(f=>f.lib===x.id&&f.opt).map(f=>f.opt):[]), choices=x.choices||[];
   const fold=(title,body,tag)=>`<details class="libsec"><summary>${tag?`<span class="tag">${tag}</span>`:''}${esc(title)}</summary><div class="desc">${md(body)}</div></details>`;
-  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">Class${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">${x.ext?'Expansion':'Class'}${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   ${x.intro?`<div class="desc">${md(x.intro)}</div>`:''}
   ${c?`<div class="f">${choices.map((k,i)=>`<label for="clOpt${i}">${esc(k.label)}<select id="clOpt${i}" data-clopt>${k.opts.map(o=>`<option ${picked.has(o)?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div>
-  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}. Features you wrote yourself stay. After levelling up, tap this again.</p>`:''}
+  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. After levelling up, tap this again.</p>`:''}
   <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
   ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
-    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast(x.cls+' added: '+n+' features'); setTab('sheet'); });
+    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast((x.ext?x.n:x.cls)+' added: '+n+' features'); setTab('sheet'); });
   });
 }
 function addClass(c,x,opts){
   const h=sheetOf(c);
+  // an expansion on its own only adds features; the class itself comes from the class PDF
+  if(!x.ext){
   const own=all().filter(s=>(x.list&&s.c.includes(x.list))||(x.spellNames||[]).includes(s.n.toLowerCase())).map(s=>s.id), k=cclass(x.cls);
   if(k){ k.hd=x.hd; k.spells=Array.from(new Set(k.spells.concat(own))); }
   else if(!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:ABIL[x.abil]?x.abil:'int',prep:x.prep,hd:x.hd,full:!!x.list,spells:own});
   c.cls=x.cls; if(x.abil){ c.abil=x.abil; c.score=h.ab[x.abil]||c.score; }
   if((x.known||{})[c.level]) c.prepLimit=x.known[c.level]; else delete c.prepLimit;
   x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; });
-  const used={}; h.ft.forEach(f=>{ if(f.lib&&f.lib.startsWith('cl-')) used[f.n]=f.used||0; });
-  h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('cl-')));
+  }
+  const mine=f=>f.lib&&(x.ext?f.lib===x.id:f.lib.startsWith('cl-'));
+  const used={}; h.ft.forEach(f=>{ if(mine(f)) used[f.n]=f.used||0; });
+  h.ft=h.ft.filter(f=>!mine(f));
   const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||opts.includes(t.opt)));
   list.forEach(t=>{ let max=0; if(t.max) Object.keys(t.max).map(Number).sort((a,b)=>a-b).forEach(l=>{ if(l<=c.level) max=t.max[l]; });
     h.ft.push({n:t.n,src:t.sub?'Subclass':'Class',lvl:t.lvl,max,used:Math.min(max,used[t.n]||0),rest:t.rest,x:t.x,lib:x.id,opt:t.opt}); });

@@ -77,7 +77,7 @@ function parseClassPdf(pages, docTitle){
     const to=fe||sec||ch; if(to) to.lines.push(l);
   }
   const feat=chapters.find(c=>/^class features$/i.test(c.t));
-  if(!feat) return null;
+  // without "Class Features" it may be an expansion: extra subclasses and options for a class
 
   // lines back to paragraphs, small tables and italic sub-titles
   const toText=ls=>{
@@ -99,7 +99,7 @@ function parseClassPdf(pages, docTitle){
             tbl=['| Level | '+names.join(' | ')+' |','|---|'+names.map(()=>'---|').join('')]; }
           tbl.push('| '+m[1]+' | '+cells.join(' | ')+' |'); }
         else if(!/level/i.test(t)){ if(tbl) push(); if(buf){ out.push(buf); buf=''; } out.push(t); }
-        else if(!/spells/i.test(t)) out.push(t);
+        else if(!/spells?\b/i.test(t)) out.push(t);
         prev=l; return;
       }
       if(tbl) push();
@@ -117,13 +117,14 @@ function parseClassPdf(pages, docTitle){
   const full=n=>[toText(n.lines)].concat(n.kids.map(k=>'**'+k.t+'**\n\n'+toText(k.lines))).filter(Boolean).join('\n\n');
 
   // 4. features
+  const after=feat?chapters.slice(chapters.indexOf(feat)+1):chapters;
   const tableLevel=name=>{ if(!table) return 0; const r=table.rows.find(r=>r.cells.features.toLowerCase().includes(name.toLowerCase())); return r?r.lvl:0; };
   const textLevel=s=>{ const m=s.match(/(\d{1,2})(?:st|nd|rd|th)[- ]level/i); return m?+m[1]:0; };
   const traits=[], ref=[], choices=[], options=[];
   const add=(n,lvl,x,opt,sub)=>{ if(!x) return; const t={n,lvl:lvl||1,x,opt:opt||'',sub:!!sub};
     if(/once you (?:have )?use[d]? this (?:feature|ability)[^.]*?(long rest|short or long rest)/i.test(x.replace(/\n/g,' '))){ t.max={[t.lvl]:1}; t.rest=/short or long rest/i.test(x)?'sr':'lr'; }
     traits.push(t); };
-  feat.kids.forEach(s=>{
+  (feat?feat.kids:[]).forEach(s=>{
     if(s.loose){ ref.push({n:s.t,x:full(s)}); return; }
     const intro=toText(s.lines);
     const isChoice=s.kids.length>1&&/\bchoose (?:a|an|one)\b/i.test(intro)&&/\b(below|following)\b/i.test(intro);
@@ -138,7 +139,7 @@ function parseClassPdf(pages, docTitle){
   });
 
   // 5. subclasses: any later chapter whose sections hold features
-  chapters.slice(chapters.indexOf(feat)+1).forEach(c=>{
+  after.forEach(c=>{
     const subs=c.kids.filter(s=>!s.loose&&s.kids.some(k=>k.lines.slice(0,2).some(l=>/-level .* feature$/i.test(l.t))));
     if(!subs.length) return;
     choices.push({label:c.t.replace(/s$/,''),opts:subs.map(s=>s.t)});
@@ -149,8 +150,10 @@ function parseClassPdf(pages, docTitle){
   });
 
   // other chapters (lists of options the class learns) are kept for reference
-  chapters.slice(chapters.indexOf(feat)+1).forEach(c=>{
+  after.forEach(c=>{
+    if(!feat&&/expanded/i.test(c.t)) return; // the introduction
     if(/spell list$/i.test(c.t)||choices.some(k=>k.label===c.t.replace(/s$/,''))) return;
+    if(!feat&&!c.kids.length) return;
     const x=full(c); if(x) ref.push({n:c.t,x});
   });
 
@@ -193,6 +196,11 @@ function parseClassPdf(pages, docTitle){
   const known={}; const kc=table&&table.cols.find(c=>/^(spells|spells known)$/i.test(c));
   if(kc) table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[kc]||'')) known[r.lvl]=+r.cells[kc]; });
   traits.sort((a,b)=>a.lvl-b.lvl);
+  if(!feat){
+    const cls=clean(name.replace(/[:(\-–]?\s*\bexpanded\b\)?/i,''));
+    if(!choices.length||!traits.length) return null;
+    return {id:'cl-'+cls.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-expanded',ext:true,n:cls+': Expanded',base:cls,var:cls+': Expanded',src:'PDF',cls,hd:8,caster:'none',abil:'',prep:'none',list:'',saves:[],skills:[],spellNames:[],known:{},choices,traits,ref,intro:''};
+  }
   if(!traits.length) return null;
   const base=name.replace(/^(Alternate|Revised) /i,'');
   return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,known,choices,traits,ref,intro:''};
