@@ -794,6 +794,7 @@ function extrasHTML(c,h){
     <p class="note">Crush one to cast a level 1–3 spell without a slot, cast one slot level higher, or regain a rune or relic use. Every shard weakens the Veil.</p>
   </div><div class="col">
     <h4 class="sub4">Runes borne</h4>
+    <p class="note" style="font-style:normal;${v.runes.filter(r=>r.m).length>2*prof(c.level)?'color:var(--blood-hi)':''}">${v.runes.filter(r=>r.m).length} of ${2*prof(c.level)} active runes marked (2 × Proficiency Bonus, skin included). Slot rules are under World, Rune Magic.</p>
     ${v.runes.length?`<ul class="rowlist">${v.runes.map((r,i)=>`<li><button class="t" type="button" data-rune="${i}">${esc(r.n)}<span class="tag" style="${r.m?'color:var(--gold-hi);border-color:var(--gold)':''}">${r.m?'MARKED':'DARK'}</span></button><span class="uses">${usesPips(r.max,r.used,'data-ruse',i)}</span><span class="m">${esc([r.slot,r.x].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>`:'<p class="note">No runes yet.</p>'}
     <div class="actions"><button class="btn quiet" type="button" data-rune="new">Add rune</button></div>
     <h4 class="sub4">Relics</h4>
