@@ -186,6 +186,9 @@ button.lk{background:none;border:0;padding:0;font:inherit;font-weight:600;color:
 .chap h3{font-family:var(--display);font-weight:600;font-size:21px;color:var(--gold);margin:0 0 2px;padding-bottom:3px;border-bottom:1px solid var(--line);letter-spacing:.04em}
 .lrow{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line-soft);padding:10px 0;font-family:var(--display);font-weight:600;font-size:19px;color:var(--pale)}
 .lrow small{display:block;font-family:var(--body);font-weight:400;font-size:15px;color:var(--muted);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zoom{overflow:auto}
+.zoom button{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.zoom.big button{width:1100px;cursor:zoom-out}
 .mapcard{display:block;width:100%;padding:0;border:1px solid var(--line);background:var(--vellum);border-radius:3px;overflow:hidden;margin-top:14px;text-align:left}
 .mapcard img{display:block;width:100%;max-width:100%;aspect-ratio:16/7;object-fit:cover;object-position:50% 45%}
 .mapcard span{display:block;padding:8px 12px;font-family:var(--display);font-weight:600;font-size:19px;color:var(--gold-hi)}
@@ -928,7 +931,8 @@ function listWorld(){
   if(!q){
     const chs=[]; LORE.forEach(e=>{ if(e.term) return; let c=chs.find(x=>x.n===e.ch); if(!c){ c={n:e.ch,e:[]}; chs.push(c);} c.e.push(e); });
     const map=LOREIMG['guide-map.jpg']?`<button class="mapcard" type="button" data-lore="the-lands-and-who-rules-them"><img src="${LOREIMG['guide-map.jpg']}" alt="Map of Eidolon Vhar"><span>The map and who rules it</span></button>`:'';
-    box.innerHTML=map+chs.map(c=>`<div class="chap"><h3>${esc(c.n)}</h3>${c.e.map(e=>`<button class="lrow" type="button" data-lore="${esc(e.id)}">${esc(e.t===c.n?'Overview':e.t)}<small>${esc(e.txt.slice(0,90))}</small></button>`).join('')}</div>`).join('')+
+    const cosmos=LOREIMG['cosmos.jpg']?`<button class="mapcard" type="button" data-lore="the-world-under-the-veil"><img src="${LOREIMG['cosmos.jpg']}" alt="Painted chart of the cosmos of Eidolon Vhar"><span>The cosmos under the Veil</span></button>`:'';
+    box.innerHTML=map+cosmos+chs.map(c=>`<div class="chap"><h3>${esc(c.n)}</h3>${c.e.map(e=>`<button class="lrow" type="button" data-lore="${esc(e.id)}">${esc(e.t===c.n?'Overview':e.t)}<small>${esc(e.txt.slice(0,90))}</small></button>`).join('')}</div>`).join('')+
       '<p class="note" style="margin-top:18px">From the Eidolon Vhar Player\'s Guide. Everything here is common knowledge, or at least common rumour. Not all of it is true.</p>';
     return;
   }
@@ -947,8 +951,12 @@ function linkify(root,selfId){
 }
 function openLore(id){
   const e=loreById(id); if(!e) return;
-  const pic=e.img&&LOREIMG[e.img]?`<img class="pic" src="${LOREIMG[e.img]}" alt="${esc(e.t)}">`:'';
-  openSheet(`<div class="ph"><div><div class="kick">${esc(e.ch)}</div><h2>${esc(e.t)}</h2></div><button class="x" type="button" aria-label="Close">×</button></div><div class="lore" style="margin-top:12px">${pic}${e.h}</div>`, p=>linkify(p.querySelector('.lore'),e.id));
+  let pic=e.img&&LOREIMG[e.img]?`<img class="pic" src="${LOREIMG[e.img]}" alt="${esc(e.t)}">`:'';
+  // the cosmos chart is full of small text: tapping it switches between fitted and full size
+  if(pic&&e.img==='cosmos.jpg') pic=`<div class="zoom"><button type="button" aria-pressed="false" aria-label="Enlarge the picture">${pic}</button></div><p class="note">Tap the picture to enlarge it, then swipe to look around.</p>`;
+  openSheet(`<div class="ph"><div><div class="kick">${esc(e.ch)}</div><h2>${esc(e.t)}</h2></div><button class="x" type="button" aria-label="Close">×</button></div><div class="lore" style="margin-top:12px">${pic}${e.h}</div>`, p=>{ linkify(p.querySelector('.lore'),e.id);
+    p.querySelector('.zoom button')?.addEventListener('click',ev=>{ const b=ev.currentTarget, on=b.getAttribute('aria-pressed')!=='true'; b.setAttribute('aria-pressed',String(on)); b.parentNode.classList.toggle('big',on); });
+  });
 }
 
 /* ---------- sheets ---------- */

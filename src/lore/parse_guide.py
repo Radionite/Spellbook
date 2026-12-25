@@ -61,7 +61,7 @@ for e in entries: print(f"{e['ch'][:28]:28} | {e['t'][:40]:40} | {len(e['h'])} {
 # ---- post-processing: pictures, glossary terms, link keys ----
 from bs4 import BeautifulSoup as BS
 for e in entries: e.pop('img',None)
-PICS={'The Lands and Who Rules Them':'guide-map.jpg','New Species: the Taivari':'art-taivari.jpg','New Species: the Fadeborn':'art-fadeborn.jpg',
+PICS={'The World Under the Veil':'cosmos.jpg','The Lands and Who Rules Them':'guide-map.jpg','New Species: the Taivari':'art-taivari.jpg','New Species: the Fadeborn':'art-fadeborn.jpg',
  'Asper, City of Bridges':'art-asper.jpg','Linnoitus, City of the Hearthfire':'art-linnoitus.jpg','Westermark, the Great Terminus':'art-westermark.jpg',
  'Fylson, the Woven Dome':'art-fylson.jpg','Brennenberg, the Upside-Down City':'art-brennenberg.jpg','Kaigan, the Cloud Pillar':'art-kaigan.jpg'}
 for e in entries:
