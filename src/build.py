@@ -1,5 +1,24 @@
-import json,os,shutil,sys
+import html,json,os,re,shutil,sys
 src=sys.argv[1]; out=sys.argv[2]
+
+# The setting's own species come from the Players' Guide: a chapter "New Species: the X"
+# with an entry "X Traits" is built into the app's species list.
+def plain(h):
+  return html.unescape(re.sub(r'<[^>]+>','',h)).strip()
+def ev_species(lore):
+  out=[]
+  for e in lore:
+    if not e['ch'].startswith('New Species') or not e['t'].endswith(' Traits'): continue
+    name=e['t'][:-len(' Traits')]
+    about=[x for x in lore if x['ch']==e['ch'] and x is not e]
+    stat={plain(k):plain(v) for k,v in re.findall(r'<dt>(.*?)</dt><dd>(.*?)</dd>',e['h'])}
+    traits=[{'n':plain(n).rstrip('.'),'x':plain(x)} for n,x in re.findall(r'<div class="trait"><b>(.*?)</b>(.*?)</div>',e['h'],re.S)]
+    assert stat.get('Size') and stat.get('Speed') and traits,'species traits not understood: '+name
+    body=''.join(('' if i==0 else '<h3 class="sec">'+html.escape(x['t'],False)+'</h3>')+x['h'] for i,x in enumerate(about))
+    out.append({'id':'sp-ev-'+name.lower(),'n':name,'base':'Eidolon Vhar','var':'','src':'EV','size':stat['Size'],'speed':stat['Speed'],'ab':'',
+      'intro':' '.join(plain(x['h']) for x in about),'html':body,'img':next((x['img'] for x in about if x.get('img')),''),'traits':traits})
+  assert out,'no species found in lore.json'
+  return out
 os.makedirs(out,exist_ok=True)
 core=open(os.path.join(src,'core.html')).read()
 core=core.replace('/*PDFCLASS*/',open(os.path.join(src,'pdfclass.js')).read())
@@ -12,6 +31,7 @@ ver=sys.argv[3] if len(sys.argv)>3 else '1'
 import base64
 lore=open(os.path.join(src,'lore','lore.json')).read().replace('</','<\\/')
 core=core.replace('/*LORE*/[]',lore.strip())
+core=core.replace('/*EVSPECIES*/[]',json.dumps(ev_species(json.loads(lore)),ensure_ascii=False).replace('</','<\\/'))
 imgs={}
 imgdir=os.path.join(src,'lore','img')
 for f in sorted(os.listdir(imgdir)):

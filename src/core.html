@@ -344,6 +344,7 @@ const SRD = /*SPELLS*/[];
 const LORE = /*LORE*/[];
 const LOREIMG = /*LOREIMG*/{};
 // Built-in Eidolon Vhar spells, shared with every player through app updates
+const EVSPECIES = /*EVSPECIES*/[];
 const CAMPAIGN = /*CAMPAIGN*/[].map(s=>Object.assign({},s,{ev:true}));
 (function(){
 "use strict";
@@ -840,7 +841,7 @@ function renderSheet(){
   <label for="n-feats">Feats<textarea class="notes" id="n-feats">${esc(h.notes.feats)}</textarea></label>
   <label for="n-equip">Equipment<textarea class="notes" id="n-equip">${esc(h.notes.equip)}</textarea></label>
   <label for="n-prof">Training and proficiencies<textarea class="notes" id="n-prof">${esc(h.notes.prof)}</textarea></label>
-  <div class="two"><label for="f-species">Species<input id="f-species" type="text" list="dl-species" value="${esc(h.species)}" placeholder="Taivari"><datalist id="dl-species">${(S.lib.species||[]).map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></label><label for="f-bg">Background<input id="f-bg" type="text" value="${esc(h.bg)}"></label></div></div>
+  <div class="two"><label for="f-species">Species<input id="f-species" type="text" list="dl-species" value="${esc(h.species)}" placeholder="Taivari"><datalist id="dl-species">${libList('species').map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></label><label for="f-bg">Background<input id="f-bg" type="text" value="${esc(h.bg)}"></label></div></div>
   </div></div>
   ${extrasHTML(c,h)}
   <div class="rests"><button class="btn quiet" type="button" id="shShort">Short rest</button><button class="btn solid" type="button" id="shLong">Long rest</button></div>
@@ -895,6 +896,12 @@ function libImport(o){
   }
   return n?tot.join(', '):'';
 }
+// The setting's own species are built in. An imported entry with the same name replaces the built-in one.
+function libList(k){
+  const own=S.lib[k]||[]; if(k!=='species') return own;
+  const have=new Set(own.map(x=>x.n.toLowerCase()));
+  return EVSPECIES.filter(x=>!have.has(x.n.toLowerCase())).concat(own);
+}
 function libCount(){ return LIBCATS.reduce((a,[k])=>a+(S.lib[k]||[]).length,0); }
 /*PDFCLASS*/
 /*SHEETPDF*/
@@ -924,31 +931,25 @@ function classEntry(x){
       opts:L.opts.filter(o=>o&&typeof o.n==='string').map(o=>Object.assign(sec(o),{req:String(o.req||'').slice(0,200),min:+o.min||0,group:String(o.group||'').slice(0,40)}))})):undefined};
 }
 function renderRules(){
-  const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>(S.lib[k]||[]).length);
-  if(!cats.length){
-    el.innerHTML=`<h3 class="sec" style="margin-top:4px">Rules library</h3><p class="lead">Classes, species, backgrounds, feats, items and more live here. They are not built into the app. Load them from a library file. One file can hold all of them, spells too. Entries stay on this phone and are included in your backup.</p>
-    ${pdfUpload('solid')}
-    <div class="actions"><button class="btn quiet" type="button" id="rlPick">Pick a library file</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>`;
-    el.dataset.built=''; bindRlFile(el); return;
-  }
+  const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>libList(k).length);
   if(!cats.some(([k])=>k===RF.cat)) RF.cat=cats[0][0];
-  const word=WORD[RF.cat], key=cats.map(c=>c[0]).join()+'/'+RF.cat;
+  const word=WORD[RF.cat], own=(S.lib[RF.cat]||[]).length, key=cats.map(c=>c[0]).join()+'/'+RF.cat+'/'+!!own+'/'+!!libCount();
   if(el.dataset.built!==key){
-    el.innerHTML=`${cats.length>1?`<div class="castrow" style="margin:4px 0 10px">${cats.map(([k,l])=>`<button class="chip" type="button" data-cat="${k}" aria-pressed="${k===RF.cat}">${l}</button>`).join('')}</div>`:''}
+    el.innerHTML=`${libCount()?'':'<p class="lead">The Eidolon Vhar species are built in. Classes, other species, backgrounds, feats and items are not: load them from a library file or a class PDF. Entries stay on this phone and are included in your backup.</p>'}${cats.length>1?`<div class="castrow" style="margin:4px 0 10px">${cats.map(([k,l])=>`<button class="chip" type="button" data-cat="${k}" aria-pressed="${k===RF.cat}">${l}</button>`).join('')}</div>`:''}
     <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="rq" type="search" value="${esc(RF.q)}" placeholder="Search ${word} and features" autocomplete="off" aria-label="Search the rules library"></div>
     <div class="frow"><select id="rsrc" aria-label="Source"></select></div>
     <div class="count"><span id="rcnt"></span></div><div id="rlist"></div>
     <div style="margin-top:18px">${pdfUpload('quiet')}</div>
     <div class="actions"><button class="btn quiet" type="button" id="rlPick">Add or update library</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>
-    <div class="actions"><button class="btn quiet" type="button" id="rlDel">Remove all ${word}</button></div><div id="rlDelBox"></div>`;
+    ${own?`<div class="actions"><button class="btn quiet" type="button" id="rlDel">Remove all ${libList(RF.cat).length>own?'imported ':''}${word}</button></div><div id="rlDelBox"></div>`:''}`;
     el.dataset.built=key;
     el.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{ RF.cat=b.dataset.cat; RF.q=''; RF.src=''; renderRules(); }));
     $('#rq').addEventListener('input',e=>{RF.q=e.target.value;listRules();});
     $('#rsrc').addEventListener('change',e=>{RF.src=e.target.value;listRules();});
-    $('#rlDel').addEventListener('click',()=>{ const b=$('#rlDelBox'); b.innerHTML='<p class="err">Remove all '+word+' from the library? Features already on characters stay. You can import the file again later.</p><div class="actions"><button class="btn quiet" type="button" id="rdNo">Keep them</button><button class="btn blood" type="button" id="rdYes">Remove all</button></div>'; $('#rdNo').addEventListener('click',()=>b.innerHTML=''); $('#rdYes').addEventListener('click',()=>{ S.lib[RF.cat]=[]; saveLib(); el.dataset.built=''; render(); toast('Removed'); }); });
+    $('#rlDel')?.addEventListener('click',()=>{ const b=$('#rlDelBox'); b.innerHTML='<p class="err">Remove all '+word+' from the library? Features already on characters stay. You can import the file again later.</p><div class="actions"><button class="btn quiet" type="button" id="rdNo">Keep them</button><button class="btn blood" type="button" id="rdYes">Remove all</button></div>'; $('#rdNo').addEventListener('click',()=>b.innerHTML=''); $('#rdYes').addEventListener('click',()=>{ S.lib[RF.cat]=[]; saveLib(); el.dataset.built=''; render(); toast('Removed'); }); });
     bindRlFile(el);
   }
-  const srcs=Array.from(new Set((S.lib[RF.cat]||[]).map(x=>x.src).filter(Boolean))).sort();
+  const srcs=Array.from(new Set(libList(RF.cat).map(x=>x.src).filter(Boolean))).sort();
   $('#rsrc').innerHTML='<option value="">All sources</option>'+srcs.map(x=>`<option ${x===RF.src?'selected':''}>${esc(x)}</option>`).join('');
   listRules();
 }
@@ -973,11 +974,11 @@ function bindRlFile(el){
 function listRules(){
   const q=RF.q.trim().toLowerCase(), box=$('#rlist'); if(!box) return;
   const isC=RF.cat==='classes';
-  let list=(S.lib[RF.cat]||[]).filter(x=>(!RF.src||x.src===RF.src)&&(!q||x.n.toLowerCase().includes(q)||(x.intro||'').toLowerCase().includes(q)||x.traits.concat(x.ref||[]).some(t=>t.n.toLowerCase().includes(q)||t.x.toLowerCase().includes(q))));
+  let list=libList(RF.cat).filter(x=>(!RF.src||x.src===RF.src)&&(!q||x.n.toLowerCase().includes(q)||(x.intro||'').toLowerCase().includes(q)||x.traits.concat(x.ref||[]).some(t=>t.n.toLowerCase().includes(q)||t.x.toLowerCase().includes(q))));
   $('#rcnt').textContent=list.length+' '+(list.length===1?ONE[RF.cat]:WORD[RF.cat])+(q?' match':'');
   if(!list.length){ box.innerHTML='<div class="empty"><b>Nothing found</b>Try fewer letters or clear the source filter.</div>'; return; }
   const groups={}; list.forEach(x=>(groups[x.base]=groups[x.base]||[]).push(x));
-  box.innerHTML=Object.keys(groups).sort().map(b=>{ const g=groups[b].sort((a,c)=>a.n.localeCompare(c.n));
+  box.innerHTML=Object.keys(groups).sort((a,c)=>(c==='Eidolon Vhar')-(a==='Eidolon Vhar')||a.localeCompare(c)).map(b=>{ const g=groups[b].sort((a,c)=>a.n.localeCompare(c.n));
     return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?(x.ext?'Expansion':CASTERS[x.caster]):RF.cat==='species'?[x.size,x.speed].filter(Boolean).join(' · '):x.meta||'')}</span></button></li>`).join('')}</ul>`; }).join('');
   box.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>isC?openClassEntry(b.dataset.sp):RF.cat==='species'?openSpecies(b.dataset.sp):openEntry(RF.cat,b.dataset.sp)));
 }
@@ -1194,13 +1195,13 @@ function addClass(c,x,opts){
   return list.length;
 }
 function openSpecies(id){
-  const x=(S.lib.species||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  const x=libList('species').find(y=>y.id===id); if(!x) return; const c=me();
   openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">Species${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   <dl class="stats"><div><dt>Size</dt><dd>${esc(x.size||'—')}</dd></div><div><dt>Speed</dt><dd>${esc(x.speed||'—')}</dd></div>${x.ab?`<div class="wide"><dt>Ability scores</dt><dd>${esc(x.ab)}</dd></div>`:''}</dl>
   ${c?`<div class="actions"><button class="btn solid" type="button" id="spAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">Sets the Species field and speed, and adds each trait to the Features list. Traits from a species added before are replaced. Ability scores and uses are left for you to set.</p>`:''}
-  <div class="desc">${x.intro?md(x.intro):''}${x.traits.map(t=>`<h3 class="sec" style="font-size:18px;margin-top:16px">${esc(t.n)}</h3>${md(t.x)}`).join('')}</div>`,p=>{
+  <div class="desc">${x.html?'':x.intro?md(x.intro):''}${x.traits.map(t=>`<h3 class="sec" style="font-size:18px;margin-top:16px">${esc(t.n)}</h3>${md(t.x)}`).join('')}</div>${x.html?`<div class="lore" style="margin-top:22px">${LOREIMG[x.img]?`<img class="pic" src="${LOREIMG[x.img]}" alt="${esc(x.n)}">`:''}${x.html}</div>`:''}`,p=>{
     $('#spAdd')?.addEventListener('click',()=>{
-      const h=sheetOf(c); h.species=x.n; const m=/(\d+)\s*ft/.exec(x.speed||''); if(m) h.speed=+m[1];
+      const h=sheetOf(c); h.species=x.n; const m=/(\d+)\s*(?:ft|feet)/.exec(x.speed||''); if(m) h.speed=+m[1];
       h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('sp-')));
       x.traits.forEach(t=>h.ft.push({n:t.n,src:'Species',lvl:1,max:0,used:0,rest:'',x:t.x,lib:x.id}));
       save(); closeSheet(); toast(x.n+' added: '+x.traits.length+' traits'); setTab('sheet');
