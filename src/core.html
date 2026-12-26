@@ -834,7 +834,7 @@ function renderSheet(){
   <h3 class="sec">Features</h3>
   <p class="lead" style="font-size:15px">Class, subclass, species and feat features. Uses refill on a Short or Long rest.</p>
   ${h.ft.length?`<ul class="rowlist">${h.ft.map((f,i)=>`<li><button class="t" type="button" data-ft="${i}">${esc(f.n)}${f.rest?`<span class="tag">${f.rest==='sr'?'SR':'LR'}</span>`:''}</button><span class="uses">${f.max?Array.from({length:f.max},(_,j)=>`<button type="button" class="${j>=f.max-(f.used||0)?'spent':''}" data-use="${i}" aria-label="Use ${j+1}"><i></i></button>`).join(''):''}</span><span class="m">${esc([f.src,f.lvl?'level '+f.lvl:''].filter(Boolean).join(' · '))}${f.x?' · '+esc(f.x.slice(0,90))+(f.x.length>90?'…':''):''}</span></li>`).join('')}</ul>`:'<p class="note">No features yet.</p>'}
-  <div class="actions"><button class="btn quiet" type="button" data-ft="new">Add feature</button></div>
+  <div class="actions"><button class="btn quiet" type="button" data-ft="new">Add feature</button>${sheetClasses(c).some(x=>(x.lists||[]).some(L=>Object.keys(L.known).length))?`<button class="btn ${pickCount(c)?'solid':'quiet'}" type="button" id="ftPicks">${pickCount(c)?'Choose class picks ('+pickCount(c)+' open)':'Change class picks'}</button>`:''}</div>
   <h3 class="sec">Notes</h3>
   <div class="f" style="display:grid;gap:12px"><label for="n-traits">Species traits<textarea class="notes" id="n-traits">${esc(h.notes.traits)}</textarea></label>
   <label for="n-feats">Feats<textarea class="notes" id="n-feats">${esc(h.notes.feats)}</textarea></label>
@@ -849,6 +849,7 @@ function renderSheet(){
   bindExtras(c,h,el,S2);
   $('#printPdf').addEventListener('click',e=>printSheet(c,e.currentTarget));
   $('#lvlUp')?.addEventListener('click',()=>openLevelUp(c));
+  $('#ftPicks')?.addEventListener('click',()=>openPicks(c));
   const num=(id,fn)=>$('#'+id).addEventListener('change',e=>{ const v=parseInt(e.target.value,10); if(!isNaN(v)){ fn(v); S2(); } });
   num('f-ac',v=>h.ac=v-(h.shield?2:0)); num('f-init',v=>h.initAdj=v-mod('dex')); num('f-pass',v=>h.passAdj=v-perc); num('f-speed',v=>h.speed=Math.max(0,v)); num('f-hpmax',v=>{h.hp.max=Math.max(1,v); h.hp.cur=Math.min(h.hp.cur,h.hp.max);}); num('f-tmp',v=>h.hp.tmp=Math.max(0,v));
   el.querySelectorAll('[data-ab]').forEach(i=>i.addEventListener('change',e=>{ const v=parseInt(e.target.value,10); if(!isNaN(v)){ h.ab[i.dataset.ab]=Math.max(1,Math.min(30,v)); S2(); } }));
@@ -916,7 +917,11 @@ function classEntry(x){
     saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>AB.some(y=>y[0]===a)),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
     choices:(Array.isArray(x.choices)?x.choices:x.choice?[x.choice]:[]).filter(k=>k&&Array.isArray(k.opts)).map(k=>({label:String(k.label||'Choice').slice(0,40),opts:k.opts.map(o=>String(o).slice(0,40))})),
     traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||'').slice(0,40),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
-    ref:(Array.isArray(x.ref)?x.ref:[]).filter(t=>t&&typeof t.n==='string').map(sec)};
+    ref:(Array.isArray(x.ref)?x.ref:[]).filter(t=>t&&typeof t.n==='string').map(sec),
+    // lists the class picks from over its levels; absent on classes uploaded before this was read
+    lists:Array.isArray(x.lists)?x.lists.filter(L=>L&&Array.isArray(L.opts)).map(L=>({key:String(L.key||'').slice(0,60),label:String(L.label||'Options').slice(0,60),swap:!!L.swap,
+      known:Object.fromEntries(Object.entries(L.known||{}).map(([k,v])=>[+k,+v||0])),
+      opts:L.opts.filter(o=>o&&typeof o.n==='string').map(o=>Object.assign(sec(o),{req:String(o.req||'').slice(0,200),min:+o.min||0,group:String(o.group||'').slice(0,40)}))})):undefined};
 }
 function renderRules(){
   const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>(S.lib[k]||[]).length);
@@ -982,7 +987,11 @@ function withExpansions(x){
   if(x.ext||!same.length) return x;
   const choices=(x.choices||[]).map(k=>({label:k.label,opts:k.opts.slice()}));
   same.forEach(e=>(e.choices||[]).forEach(k=>{ const have=choices.find(h=>sameChoice(h.label,k.label)); if(have) have.opts=Array.from(new Set(have.opts.concat(k.opts))); else choices.push(k); }));
-  return Object.assign({},x,{choices,traits:x.traits.concat(...same.map(e=>e.traits)).sort((a,b)=>a.lvl-b.lvl),ref:x.ref.concat(...same.map(e=>e.ref))});
+  // expansions add options to the class's own lists
+  const lists=x.lists&&x.lists.map(L=>Object.assign({},L,{opts:L.opts.slice()}));
+  if(lists) same.forEach(e=>(e.lists||[]).forEach(L=>{ const word=k=>k.split(' ').pop(), near=lists.filter(y=>word(y.key)===word(L.key));
+    const to=lists.find(y=>y.key===L.key)||(near.length===1?near[0]:null); if(to) L.opts.forEach(o=>{ if(!to.opts.some(p=>p.n===o.n)) to.opts.push(o); }); }));
+  return Object.assign({},x,{choices,lists,traits:x.traits.concat(...same.map(e=>e.traits)).sort((a,b)=>a.lvl-b.lvl),ref:x.ref.concat(...same.map(e=>e.ref))});
 }
 function openClassEntry(id){
   let x=(S.lib.classes||[]).find(y=>y.id===id); if(!x) return; const c=me();
@@ -997,7 +1006,7 @@ function openClassEntry(id){
    :`<div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:isMulti(c)?`Adds every ${esc(x.cls)} feature up to ${esc(x.cls)} level ${parts(c).find(p=>p.cls===x.cls).lv}. The other classes stay.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. Level up on the sheet then adds new features by itself.${isMulti(c)||x.ext?'':' To multiclass, use Level up instead.'}</p>`}`:''}
   <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
   ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
-    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast((x.ext?x.n:x.cls)+' added: '+n+' features'); setTab('sheet'); });
+    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast((x.ext?x.n:x.cls)+' added: '+n+' features'); setTab('sheet'); if(pickCount(c)) openPicks(c); });
   });
 }
 // uses a feature has at a given level
@@ -1008,10 +1017,87 @@ function sheetClasses(c){
   const ids=new Set(sheetOf(c).ft.filter(f=>f.lib&&f.lib.startsWith('cl-')).map(f=>f.lib));
   return (S.lib.classes||[]).filter(x=>ids.has(x.id)).map(withExpansions);
 }
+/* ---------- picks from a class's lists (Knacks, Invocations, Exploits, Fighting Styles…) ---------- */
+const knownAt=(L,lv)=>Object.keys(L.known).map(Number).sort((a,b)=>a-b).reduce((n,l)=>l<=lv?L.known[l]:n,0);
+const picksOf=(c,x,L)=>sheetOf(c).ft.filter(f=>f.lib===x.id&&f.pick===L.key);
+const repeatable=o=>/(?:learn|select|take|unlock|bind|gain|choose) this \w+(?: \w+)? (?:more than once|multiple times)/i.test(o.x)&&!/cannot (?:learn|select|take|unlock|bind|gain|choose) this/i.test(o.x);
+// why an option cannot be picked (blocked), or what the player should check themselves (check)
+function needs(c,x,o,lv,have){
+  const h=sheetOf(c), blocked=[], check=[];
+  if(o.min>lv) blocked.push(x.cls+' level '+o.min);
+  const names=new Set((x.lists||[]).flatMap(L=>L.opts.map(p=>p.n.toLowerCase())));
+  o.req.split(/,|;| and (?=[A-Z0-9])/).map(p=>p.trim().replace(/\.$/,'')).filter(Boolean).forEach(p=>{
+    const lvl=p.match(/(\d+)(?:st|nd|rd|th)[- ]level/i), k=p.toLowerCase();
+    if(lvl){ if(+lvl[1]>lv) blocked.push(x.cls+' level '+lvl[1]); return; }
+    if(names.has(k)){ if(!have.has(k)) blocked.push(p); return; }
+    // a subclass or focus, like "Heart Sacred Focus"
+    const ch=(x.choices||[]).find(q=>q.opts.some(v=>k===(v+' '+q.label).toLowerCase()));
+    if(ch){ const v=ch.opts.find(v=>k===(v+' '+ch.label).toLowerCase()); if(!h.ft.some(f=>f.lib===x.id&&f.opt===v)) check.push(p); return; }
+    const ab=p.match(/^(.*?) of (\d+)/);
+    if(ab){ const scores=AB.filter(a=>ab[1].includes(a[1])); if(scores.length&&scores.some(a=>(h.ab[a[0]]||10)>=+ab[2])) return; }
+    const sk=SKILLS.filter(a=>p.includes(a[0])); if(sk.length&&sk.some(a=>h.sk[a[0]])) return;
+    check.push(p);
+  });
+  return {blocked,check};
+}
+// sel holds what is chosen but not yet on the sheet: {listKey:{add:[],out:'',into:''}}
+function pickPlan(c,x,lv,sel){
+  return (x.lists||[]).map(L=>{ const own=picksOf(c,x,L), max=knownAt(L,lv), s=sel[L.key]=sel[L.key]||{add:[],out:'',into:''};
+    return {L,own,max,open:Math.max(0,max-own.length),s}; }).filter(q=>q.max>0&&Object.keys(q.L.known).length);
+}
+const pickCount=c=>sheetClasses(c).reduce((n,x)=>{ const p=parts(c).find(p=>p.cls===x.cls); return n+(p?pickPlan(c,x,p.lv,{}).reduce((a,q)=>a+q.open,0):0); },0);
+// draw the pickers into box; redraw is called after every change
+function drawPicks(c,x,lv,sel,box,redraw){
+  const plan=pickPlan(c,x,lv,sel), sheet=sheetOf(c).ft.filter(f=>f.pick);
+  const have=new Set(sheet.map(f=>f.n.toLowerCase()).concat(plan.flatMap(q=>q.s.add.concat(q.s.into).filter(Boolean).map(n=>n.toLowerCase()))));
+  const describe=o=>o?`<details class="libsec"><summary>${esc(o.n)}</summary><div class="desc">${o.req?`<p><em>Prerequisite: ${esc(o.req)}</em></p>`:''}${md(o.x)}</div></details>`:'';
+  const options=(q,chosen,taken)=>{ let group=null, out='';
+    q.L.opts.forEach(o=>{ const k=o.n.toLowerCase(); if(o.n!==chosen&&!repeatable(o)&&taken.has(k)) return;
+      const n=needs(c,x,o,lv,have), no=n.blocked.length&&o.n!==chosen;
+      if(o.group!==group){ if(group) out+='</optgroup>'; group=o.group; if(group) out+=`<optgroup label="${esc(group)}">`; }
+      out+=`<option value="${esc(o.n)}" ${o.n===chosen?'selected':''} ${no?'disabled':''}>${esc(o.n)}${no?' (needs '+esc(n.blocked.join(', '))+')':n.check.length?' (check: '+esc(n.check.join(', '))+')':''}</option>`; });
+    return out+(group?'</optgroup>':''); };
+  box.innerHTML=plan.map((q,i)=>{ const find=n=>q.L.opts.find(o=>o.n===n);
+    // a pick that another pick builds on has to stay
+    const needed=new Set(q.own.concat(sheet).flatMap(f=>{ const o=(x.lists||[]).flatMap(L=>L.opts).find(o=>o.n===f.n); return o?o.req.split(/,|;| and /).map(p=>p.trim().toLowerCase()):[]; }));
+    let out=`<h3 class="sec">${esc(q.L.label)}</h3><p class="note" style="margin:0">You know ${q.own.length} of ${q.max}.${q.own.length?' '+esc(q.own.map(f=>f.n).join(', '))+'.':''}</p><div class="f" style="margin-top:10px">`;
+    for(let j=0;j<q.open;j++){ const chosen=q.s.add[j]||'';
+      const taken=new Set(sheet.map(f=>f.n.toLowerCase()).concat(q.s.add.filter((n,m)=>n&&m!==j).concat(q.s.into||[]).map(n=>n.toLowerCase())));
+      out+=`<label for="pk${i}-${j}">New pick ${q.open>1?j+1:''}<select id="pk${i}-${j}" data-pk="${i}" data-j="${j}"><option value="">Decide later</option>${options(q,chosen,taken)}</select></label>${describe(find(chosen))}`; }
+    if(q.L.swap&&q.own.length){
+      out+=`<label for="pk${i}-out">Replace one (optional)<select id="pk${i}-out" data-pk="${i}" data-j="out"><option value="">Keep them all</option>${q.own.filter(f=>!needed.has(f.n.toLowerCase())).map(f=>`<option ${q.s.out===f.n?'selected':''}>${esc(f.n)}</option>`).join('')}</select></label>`;
+      if(q.s.out){ const taken=new Set(sheet.map(f=>f.n.toLowerCase()).concat(q.s.add.filter(Boolean).map(n=>n.toLowerCase())));
+        out+=`<label for="pk${i}-in">Replace it with<select id="pk${i}-in" data-pk="${i}" data-j="into"><option value="">Choose…</option>${options(q,q.s.into,taken)}</select></label>${describe(find(q.s.into))}`; }
+    }
+    return out+'</div>'; }).join('')+(x.lists===undefined&&x.src==='PDF'?`<p class="note">To pick from lists such as Knacks or Exploits here, upload the ${esc(x.cls)} PDF again in Rules.</p>`:'');
+  box.querySelectorAll('[data-pk]').forEach(el=>el.addEventListener('change',()=>{ const s=plan[+el.dataset.pk].s, j=el.dataset.j;
+    if(j==='out'){ s.out=el.value; s.into=''; } else if(j==='into') s.into=el.value; else s.add[+j]=el.value;
+    const id=el.id; redraw(); document.getElementById(id)?.focus(); }));
+}
+function applyPicks(c,x,lv,sel){
+  const h=sheetOf(c); let n=0;
+  pickPlan(c,x,lv,sel).forEach(q=>{
+    const make=name=>{ const o=q.L.opts.find(o=>o.n===name); return o&&{n:o.n,src:'Class',lvl:lv,max:0,used:0,rest:'',x:(o.req?'*Prerequisite: '+o.req+'*\n\n':'')+o.x,lib:x.id,opt:'',pick:q.L.key}; };
+    if(q.s.out&&q.s.into){ const i=h.ft.findIndex(f=>f.lib===x.id&&f.pick===q.L.key&&f.n===q.s.out), f=make(q.s.into); if(i>=0&&f){ h.ft[i]=f; n++; } }
+    q.s.add.slice(0,q.open).forEach(name=>{ const f=name&&make(name); if(f){ h.ft.push(f); n++; } });
+  });
+  return n;
+}
+// picks outside a level up: after adding a class, or to change them between rests
+function openPicks(c){
+  const todo=sheetClasses(c).filter(x=>parts(c).some(p=>p.cls===x.cls)), sel=todo.map(()=>({}));
+  const lv=x=>parts(c).find(p=>p.cls===x.cls).lv;
+  openSheet(`<div class="ph"><div><h2>Class picks</h2><div class="sub">${esc(c.name)} · ${esc(classLine(c))}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  <form class="f" id="pkf" novalidate>${todo.map((x,i)=>`<div id="pkbox${i}"></div>`).join('')}<div class="actions"><button class="btn solid" type="submit">Save</button></div></form>`, p=>{
+    const draw=i=>drawPicks(c,todo[i],lv(todo[i]),sel[i],p.querySelector('#pkbox'+i),()=>draw(i));
+    todo.forEach((x,i)=>draw(i));
+    p.querySelector('#pkf').addEventListener('submit',ev=>{ ev.preventDefault(); let n=0; todo.forEach((x,i)=>n+=applyPicks(c,x,lv(x),sel[i])); save(); closeSheet(); renderSheet(); toast(n?n+' saved to Features':'Nothing changed'); });
+  });
+}
 // what going from class level `was` to `nl` adds: choices still open, new features, and uses that go up.
 // `done` is the level the features were last brought up to; anything above it is still missing.
 function levelPlan(c,x,was,nl,done,picks){
-  const own=sheetOf(c).ft.filter(f=>f.lib===x.id);
+  const own=sheetOf(c).ft.filter(f=>f.lib===x.id&&!f.pick);
   const had=new Set(own.map(f=>f.opt).filter(Boolean)), ask=[], fresh=new Set();
   (x.choices||[]).forEach((k,i)=>{
     if(k.opts.some(o=>had.has(o))||!x.traits.some(t=>k.opts.includes(t.opt)&&t.lvl<=nl)) return;
@@ -1023,7 +1109,7 @@ function levelPlan(c,x,was,nl,done,picks){
     const f=own.find(f=>f.n===t.n&&(f.opt||'')===t.opt); if(f) more.push({f,now}); });
   return {x,ask,add,more};
 }
-function doneLevel(c,x){ const h=sheetOf(c), own=h.ft.filter(f=>f.lib===x.id);
+function doneLevel(c,x){ const h=sheetOf(c), own=h.ft.filter(f=>f.lib===x.id&&!f.pick);
   return (h.sync||{})[x.id]||(x.cls===c.cls&&h.ftLv)||own.reduce((a,f)=>Math.max(a,f.lvl||1),own.length?1:0); }
 function markDone(c,x,lv){ const h=sheetOf(c); h.sync=h.sync||{}; h.sync[x.id]=lv; if(x.cls===c.cls) h.ftLv=lv; }
 // the class's own entry, so it has a die, a spell list and a slot type
@@ -1043,7 +1129,7 @@ function addClass(c,x,opts){
     if(!multi||mineIdx===0){ x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; }); }
   }
   // with one class, a new class replaces the old one's features; with several, only its own
-  const mine=f=>f.lib&&(x.ext||multi?f.lib===x.id:f.lib.startsWith('cl-'));
+  const mine=f=>f.lib&&!(f.pick&&f.lib===x.id)&&(x.ext||multi?f.lib===x.id:f.lib.startsWith('cl-'));
   const used={}; h.ft.forEach(f=>{ if(mine(f)) used[f.n]=f.used||0; });
   h.ft=h.ft.filter(f=>!mine(f));
   const list=x.traits.filter(t=>t.lvl<=lv&&(!t.opt||opts.includes(t.opt)));
@@ -1098,6 +1184,7 @@ function openItem(kind,idx){
     p.querySelector('#itf').addEventListener('submit',ev=>{ ev.preventDefault(); const n=$('#i-n').value.trim(); if(!n){ const er=$('#iErr'); er.textContent='Give it a name.'; er.hidden=false; return; }
       let o; if(kind==='wpn') o={n,atk:$('#i-atk').value.trim(),dmg:$('#i-dmg').value.trim(),notes:$('#i-notes').value.trim()};
       else { const mx=Math.max(0,Math.min(20,parseInt($('#i-max').value,10)||0)); o={n,src:$('#i-src').value,lvl:parseInt($('#i-lvl').value,10)||null,max:mx,used:Math.min(it.used||0,mx),rest:$('#i-rest').value,x:$('#i-x').value}; }
+      if(kind==='ft'&&it.pick) Object.assign(o,{lib:it.lib,pick:it.pick,opt:''});
       if(isNew) list.push(o); else list[+idx]=o; save(); closeSheet(); renderSheet(); });
     p.querySelector('#iDel')?.addEventListener('click',()=>{ list.splice(+idx,1); save(); closeSheet(); renderSheet(); toast('Deleted'); });
   });
@@ -1234,7 +1321,7 @@ function openLevelUp(c){
   const pbB=prof(c.level), pbA=prof(nl);
   const row=(a,b)=>`<li><span class="t" style="font-size:16.5px">${a}</span><span>${b}</span></li>`;
   const have=parts(c);
-  let cls=c.lastUp&&have.some(p=>p.cls===c.lastUp)?c.lastUp:c.cls, picks={}, hpTyped=false;
+  let cls=c.lastUp&&have.some(p=>p.cls===c.lastUp)?c.lastUp:c.cls, picks={}, sel={}, hpTyped=false;
   // the character as it will be after putting the level into `cls`
   const after=()=>{ const n=Object.assign({},c,{level:nl,more:(c.more||[]).map(p=>({cls:p.cls,lv:p.lv}))}), i=have.findIndex(p=>p.cls===cls);
     if(i>0) n.more[i-1].lv++; else if(i<0) n.more.push({cls,lv:1});
@@ -1268,11 +1355,14 @@ function openLevelUp(c){
         out+=`<div class="f">${asks}</div><h3 class="sec">New features</h3>${q.add.map(t=>`<details class="libsec"><summary><span class="tag">Lv ${t.lvl}</span>${esc(t.n)}</summary><div class="desc">${md(t.x)}</div></details>`).join('')||`<p class="note">${asks?'Make a choice above to see what it adds.':'No new features at this level.'}</p>`}${q.more.length?`<ul class="rowlist">${q.more.map(m=>row(esc(m.f.n)+' uses',m.f.max+' → '+m.now)).join('')}</ul>`:''}`;
       }
       const lost=!q&&h.ft.some(f=>f.lib&&f.lib.startsWith('cl-'))&&!sheetClasses(c).length;
+      out+='<div id="lu-picks"></div>';
       out+=`<p class="note">Spell slots update by themselves${wantsFull(c)?', and new class spells go into the spellbook':''}.${isNew?' A second class gives no new saving throws. Check the rules for the training it does give.':''}${q?'':lost?' Upload the class PDF again in Rules to get new features added here.':' Add any new features on the sheet afterwards.'}</p>`;
       box.innerHTML=out;
+      const x=entry(), pb=box.querySelector('#lu-picks'), at=(have.find(p=>p.cls===cls)||{lv:0}).lv+1;
+      const drawP=()=>{ if(x) drawPicks(c,x,at,sel,pb,drawP); else pb.innerHTML=''; }; drawP();
       box.querySelectorAll('[data-pick]').forEach(sel=>sel.addEventListener('change',()=>{ picks[sel.dataset.pick]=sel.value; draw(); box.querySelector('[data-pick="'+sel.dataset.pick+'"]')?.focus(); }));
     };
-    p.querySelector('#lu-cls').addEventListener('change',e=>{ cls=e.target.value; picks={}; hpTyped=false; draw(); });
+    p.querySelector('#lu-cls').addEventListener('change',e=>{ cls=e.target.value; picks={}; sel={}; hpTyped=false; draw(); });
     p.querySelector('#lu-hp').addEventListener('input',()=>hpTyped=true);
     draw();
     p.querySelector('#luf').addEventListener('submit',ev=>{ ev.preventDefault(); const gain=Math.max(1,parseInt($('#lu-hp').value,10)||1);
@@ -1281,7 +1371,7 @@ function openLevelUp(c){
       // moving from one die size to two: keep the dice already spent with their size
       const before=hitDice(c); if(before.length===1) h.hd.by={[before[0].die]:before[0].spent};
       let added=0;
-      if(q){ q.more.forEach(m=>{ m.f.max=m.now; m.f.used=Math.min(m.now,m.f.used||0); }); q.add.forEach(t=>h.ft.push(classFeature(t,q.x,now))); added=q.add.length; }
+      if(q){ q.more.forEach(m=>{ m.f.max=m.now; m.f.used=Math.min(m.now,m.f.used||0); }); q.add.forEach(t=>h.ft.push(classFeature(t,q.x,now))); added=q.add.length; added+=applyPicks(c,q.x,now,sel); }
       const known=!isMulti(n)&&libKnown(cls,nl);
       c.level=nl; c.more=n.more; c.lastUp=cls;
       if(known) c.prepLimit=known; else if(isMulti(c)&&!Number.isInteger(n.prepLimit)) delete c.prepLimit;
