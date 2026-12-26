@@ -265,6 +265,9 @@ img.portrait.lg{width:96px;height:96px}
   .sheet .panel{max-width:42rem;border:1px solid var(--line);border-top:1px solid var(--gold);border-radius:6px;max-height:calc(100% - 48px)}
   .shgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
   .shgrid .col>h3.sec:first-child{margin-top:0}
+  .shmain{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr;column-gap:28px;align-items:start}
+  .sh-core{grid-row:1/span 2}
+  .sh-skills>h3.sec:first-child{margin-top:0}
   .skills{columns:1}
   .rests{max-width:30rem}
 }
@@ -280,6 +283,23 @@ img.portrait.lg{width:96px;height:96px}
   .toast{bottom:28px;left:calc(50% + var(--rail)/2)}
   ul.spells{grid-template-columns:repeat(3,minmax(0,1fr))}
   .chap{columns:3}
+}
+/* wide screens: use the width with more columns instead of wider empty margins */
+@media (min-width:1300px){
+  .wrap{max-width:104rem;padding-inline:32px}
+  .shmain{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:auto}
+  .sh-core{grid-row:auto}
+  .sh-acts>h3.sec:first-child{margin-top:0}
+  .xgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:28px;align-items:start}
+  .x-veil{grid-column:span 2}
+  .x-story{grid-column:1/-1}
+  ul.spells{grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))}
+  .chap{columns:22rem}
+  #wlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start}
+  #wlist>:not(.mapcard){grid-column:1/-1}
+}
+@media (min-width:2000px){
+  html{zoom:1.15}
 }
 .imp{display:grid;gap:4px;margin:8px 0 12px}.imp label{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line,#333);font-family:var(--util)}.imp label span{flex:1}.imp input{width:20px;height:20px;accent-color:var(--gold)}
 </style>
@@ -744,7 +764,7 @@ function renderSheet(){
   const die=HD[c.cls]||cclass(c.cls)?.hd||8;
   el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:0"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)} ${c.level}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
     <div class="castrow" style="margin:0"><button class="chip" type="button" id="insp" aria-pressed="${!!h.insp}">${h.insp?'✦ ':''}Heroic Inspiration</button>${c.level<20?'<button class="chip" type="button" id="lvlUp">Level up</button>':''}</div></div>
-  <div class="shgrid"><div class="col">
+  <div class="shmain"><div class="col sh-core">
   <div class="vit">
     <div class="cell hp"><div><span class="lab">Hit points</span><div class="big">${h.hp.cur}<span style="font-size:18px;color:var(--muted)"> / ${h.hp.max}</span>${h.hp.tmp?`<span style="font-size:17px;color:var(--veil)"> +${h.hp.tmp} temp</span>`:''}</div><div class="bar"><i style="width:${hpw}%"></i></div></div>
       <div class="hpctl"><input id="hpAmt" type="number" inputmode="numeric" min="0" placeholder="0" aria-label="Amount"><button class="btn blood" type="button" id="dmg">Damage</button><button class="btn" type="button" id="heal">Heal</button></div></div>
@@ -760,13 +780,14 @@ function renderSheet(){
   </div>
   <h3 class="sec">Abilities</h3>
   <div class="abil">${AB.map(([k,n])=>`<div class="cell"><span class="lab">${n}</span><div class="big">${sgn(mod(k))}</div><input class="num sm" data-ab="${k}" type="number" inputmode="numeric" min="1" max="30" value="${h.ab[k]}" aria-label="${n} score"><button class="sv" type="button" data-sv="${k}"><span class="dot ${h.sv[k]?'on':''}"></span>Save ${sgn(sv(k))}</button></div>`).join('')}</div>
-  </div><div class="col">
-  <h3 class="sec">Skills</h3>
-  <p class="lead" style="font-size:15px">Tap a skill: proficient, then expertise, then off.</p>
-  <div class="skills">${SKILLS.map(x=>`<button type="button" data-sk="${x[0]}"><span class="dot ${h.sk[x[0]]===2?'ex':h.sk[x[0]]===1?'on':''}"></span><span class="v">${sgn(sk(x))}</span>${x[0]}<span class="a">${x[1].toUpperCase()}</span></button>`).join('')}</div>
   <h3 class="sec">Exhaustion and conditions</h3>
   <div class="pipsrow">${[1,2,3,4,5,6].map(i=>`<button type="button" class="${h.exh>=i?'on':''}" data-exh="${i}" aria-label="Exhaustion ${i}">${i}</button>`).join('')}<span class="note" style="margin-left:6px">${h.exh?'−'+(h.exh*2)+' to d20 tests, −'+(h.exh*5)+' ft speed':'No exhaustion'}</span></div>
   <div class="conds" style="margin-top:10px">${CONDS.map(n=>`<button class="chip" type="button" data-cond="${n}" aria-pressed="${h.cond.includes(n)}">${n}</button>`).join('')}</div>
+  </div><div class="col sh-skills">
+  <h3 class="sec">Skills</h3>
+  <p class="lead" style="font-size:15px">Tap a skill: proficient, then expertise, then off.</p>
+  <div class="skills">${SKILLS.map(x=>`<button type="button" data-sk="${x[0]}"><span class="dot ${h.sk[x[0]]===2?'ex':h.sk[x[0]]===1?'on':''}"></span><span class="v">${sgn(sk(x))}</span>${x[0]}<span class="a">${x[1].toUpperCase()}</span></button>`).join('')}</div>
+  </div><div class="col sh-acts">
   <h3 class="sec">Weapons and damage</h3>
   ${h.wpn.length?`<ul class="rowlist">${h.wpn.map((w,i)=>`<li><button class="t" type="button" data-wpn="${i}">${esc(w.n)}</button><span style="font-family:var(--util);color:var(--gold-hi)">${esc(w.atk)}</span><span class="m">${esc(w.dmg)}${w.notes?' · '+esc(w.notes):''}</span></li>`).join('')}</ul>`:'<p class="note">No weapons yet.</p>'}
   <div class="actions"><button class="btn quiet" type="button" data-wpn="new">Add weapon</button></div>
@@ -1017,7 +1038,7 @@ const fmt=n=>n.toLocaleString('en',{maximumFractionDigits:1});
 function extrasHTML(c,h){
   const v=veilOf(h), g=gearOf(h), st=storyOf(h);
   const wt=g.items.reduce((a,x)=>a+(+x.w||0)*(+x.q||1),0), cap=(h.ab.str||10)*15*(g.big?2:1);
-  return `<h3 class="sec" style="margin-top:28px">Under the Veil</h3>
+  return `<div class="xgrid"><div class="x-veil"><h3 class="sec" style="margin-top:28px">Under the Veil</h3>
   <div class="actions" style="margin-top:0"><button class="btn" type="button" id="dawn">Dawn</button><span class="note" style="align-self:center">Recharges runes and relics. Then re-mark your runes and roll any plague or fading saves.</span></div>
   <div class="shgrid" style="margin-top:6px"><div class="col">
     <h4 class="sub4">The Fading</h4>
@@ -1043,14 +1064,14 @@ function extrasHTML(c,h){
     ${v.relics.length?`<ul class="rowlist">${v.relics.map((r,i)=>`<li><button class="t" type="button" data-relic="${i}">${esc(r.n)}${r.a?'<span class="tag">ATTUNED</span>':''}</button><span class="uses">${usesPips(r.max,r.used,'data-reuse',i)}</span><span class="m">${esc(r.x||'')}</span></li>`).join('')}</ul>`:'<p class="note">No relics yet.</p>'}
     <div class="actions"><button class="btn quiet" type="button" data-relic="new">Add relic</button></div>
   </div></div>
-  <h3 class="sec" style="margin-top:28px">Money and gear</h3>
+  </div><div class="x-gear"><h3 class="sec" style="margin-top:28px">Money and gear</h3>
   <div class="vit" style="max-width:30rem">${[['cp','Copper'],['sp','Silver'],['gp','Gold']].map(([k,n])=>`<div class="cell"><span class="lab">${n}</span><input class="num" data-coin="${k}" type="number" inputmode="numeric" min="0" value="${g[k]}" aria-label="${n} pieces"></div>`).join('')}</div>
   <p class="note">Silver is the standard: where a rulebook says gp, pay that many sp. All together: ${fmt(g.sp+g.cp/10+g.gp*10)} sp.</p>
   ${g.items.length?`<ul class="rowlist">${g.items.map((x,i)=>`<li><button class="t" type="button" data-item="${i}">${esc(x.n)}${(+x.q||1)>1?` <span style="color:var(--muted);font-weight:400">×${+x.q}</span>`:''}</button><span style="font-family:var(--util);font-size:13px;color:var(--muted)">${fmt((+x.w||0)*(+x.q||1))} lb</span>${x.x?`<span class="m">${esc(x.x)}</span>`:''}</li>`).join('')}</ul>`:'<p class="note">No items yet.</p>'}
   <div class="actions"><button class="btn quiet" type="button" data-item="new">Add item</button></div>
   <div class="count" style="margin-top:8px"><span style="${wt>cap?'color:var(--blood-hi)':''}">Carrying ${fmt(wt)} of ${cap} lb${wt>cap?' · over capacity':''}</span></div>
   <div class="checks"><label for="g-big"><input type="checkbox" id="g-big" ${g.big?'checked':''}>Counts as one size larger for carrying (like Powerful Build)</label></div>
-  <h3 class="sec" style="margin-top:28px">Story</h3>
+  </div><div class="x-story"><h3 class="sec" style="margin-top:28px">Story</h3>
   <div class="shgrid"><div class="col">
     <div class="actions" style="margin-top:0">${st.pic?`<img class="portrait lg" src="${st.pic}" alt="Portrait">`:''}<button class="btn quiet" type="button" id="s-picbtn">${st.pic?'Change portrait':'Add portrait'}</button><input id="s-pic" class="vh" type="file" accept="image/*" tabindex="-1" aria-hidden="true">${st.pic?'<button class="btn quiet" type="button" id="s-picdel">Remove</button>':''}</div>
     <div class="f" style="display:grid;gap:12px;margin-top:12px">
@@ -1060,7 +1081,7 @@ function extrasHTML(c,h){
       <label for="s-ideals">Ideals<textarea class="notes" id="s-ideals" style="min-height:3.5rem">${esc(st.ideals)}</textarea></label>
       <label for="s-bonds">Bonds<textarea class="notes" id="s-bonds" style="min-height:3.5rem">${esc(st.bonds)}</textarea></label>
       <label for="s-flaws">Flaws<textarea class="notes" id="s-flaws" style="min-height:3.5rem">${esc(st.flaws)}</textarea></label>
-      <label for="s-back">Backstory<textarea class="notes" id="s-back" style="min-height:9rem">${esc(st.back)}</textarea></label></div></div></div>`;
+      <label for="s-back">Backstory<textarea class="notes" id="s-back" style="min-height:9rem">${esc(st.back)}</textarea></label></div></div></div></div></div>`;
 }
 function bindExtras(c,h,el,S2){
   const v=veilOf(h), g=gearOf(h), st=storyOf(h);
