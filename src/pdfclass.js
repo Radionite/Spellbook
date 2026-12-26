@@ -60,6 +60,9 @@ function parseClassPdf(pages, docTitle){
       words.filter(w=>w.c>=after).forEach(w=>{ if(w.s==='─') w.s='—'; let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=cells[cols[best].t]?cells[cols[best].t]+' '+w.s:w.s; });
       return {lvl:+f.s.match(/\d+/)[0],cells};
     });
+    // a word with nothing under it is the first half of the next column's name ("Tall Tales")
+    for(let i=0;i<cols.length-1;i++){ const t=cols[i].t; if(/^(level|features|pb)$/i.test(t)||data.some(r=>r.cells[t])) continue;
+      const next=cols[i+1].t, both=t+' '+next; data.forEach(r=>{ if(r.cells[next]){ r.cells[both]=r.cells[next]; delete r.cells[next]; } }); cols.splice(i,2,{t:both,c:cols[i+1].c}); i--; }
     table={cols:cols.map(k=>k.t),rows:data}; break;
   }
 
@@ -137,6 +140,33 @@ function parseClassPdf(pages, docTitle){
   };
   const full=n=>[toText(n.lines)].concat(n.kids.map(k=>'**'+k.t+'**\n\n'+full(k))).filter(Boolean).join('\n\n');
 
+  // a spell list: two narrow lists side by side in each column
+  function spellList(body){
+    const HEAD=/^(Cantrips|\d\w\w-level)/i;
+    const first=body.findIndex(l=>HEAD.test(l.t)&&l.h>=10.8);
+    if(first<0) return null;
+    // "School Spell" tables run across the whole page under one heading, so they go by height
+    const wide=body.some(l=>/School Spell/i.test(l.t));
+    const cells=[];
+    body.slice(first).forEach(l=>{
+      if(HEAD.test(l.t)&&kind(l)){ cells.push({t:l.t,k:wide?[l.page,l.y,0,0]:[l.page,l.col,0,l.y]}); return; }
+      if(kind(l)) return;
+      const big=l.it.filter(a=>a.h>=8), halves=[[],[]], side=a=>a.x-l.left<105?0:1;
+      big.forEach(a=>halves[side(a)].push(a));
+      // a raised mark belongs to the word before it
+      l.it.filter(a=>a.h<8).forEach(a=>{ const before=big.filter(b=>b.x<a.x).pop(); if(before){ const h=halves[side(before)]; h.splice(h.indexOf(before)+1,0,a); } });
+      halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\b(?:ll)+\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Ilu|Nec|Tra|Trs)\b\.? /,'');
+        if(t&&!/^(School Spell ?)+$/i.test(t)) cells.push({t,k:wide?[l.page,l.y,l.col,i]:[l.page,l.col,i,l.y]}); });
+    });
+    cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
+    const lists={}, names=[]; let cur=null;
+    cells.forEach(c=>{ const m=c.t.match(HEAD); if(m){ cur=m[1].replace(/level/i,'Level'); lists[cur]=lists[cur]||[]; } else if(cur){ lists[cur].push(c.t); names.push(c.t.replace(/\s*(\(.*?\)|\*+)/g,'').trim().toLowerCase()); } });
+    const order=Object.keys(lists).sort((a,b)=>(parseInt(a)||0)-(parseInt(b)||0));
+    if(!order.length) return null;
+    const intro=toText(body.slice(0,first));
+    return {text:(intro?intro+'\n\n':'')+order.map(k=>'**'+k+':** '+lists[k].join(', ')).join('\n\n'),names};
+  }
+
   // 4. features
   const addChoice=(label,opts)=>{ label=label.replace(/^(additional|alternate|new) /i,'');
     const have=choices.find(k=>sameChoice(k.label,label)); if(have) have.opts=have.opts.concat(opts); else choices.push({label,opts}); };
@@ -164,7 +194,7 @@ function parseClassPdf(pages, docTitle){
   // 5. subclasses: any later chapter whose sections hold features
   const tagOf=k=>k.lines.slice(0,2).map(l=>l.t).find(t=>LEVELTAG.test(t));
   const isList=x=>/\b(beasts|spell list|spells)$/i.test(x.t); // lists belonging to the subclass above them
-  const keep=x=>{ const t=full(x); if(t) ref.push({n:x.t,x:t}); };
+  const keep=x=>{ const list=/spell list$/i.test(x.t)&&!x.kids.length&&spellList(x.lines); const t=list?list.text:full(x); if(t) ref.push({n:x.t,x:t}); };
   after.forEach(c=>{
     const subs=c.kids.filter(s=>!s.loose&&!isList(s)&&s.kids.some(tagOf));
     if(!subs.length) return;
@@ -193,27 +223,17 @@ function parseClassPdf(pages, docTitle){
     // an expansion's introduction is skipped, but not the feats and items listed under it
     if(!feat&&/expanded/i.test(c.t)){ c.kids.filter(s=>s.kids.length&&!s.kids.some(tagOf)).forEach(keep); return; }
     if(/spell list$/i.test(c.t)||choices.some(k=>sameChoice(k.label,singular(c.t)))) return;
-    if(!feat&&!c.kids.length) return;
+    if(!feat&&!c.kids.length&&!c.lines.some(l=>STATLINE.test(l.t))) return;
     keep(c);
   });
 
-  // 6. spell list: two narrow lists side by side in each column
+  // 6. spell list
   const spellNames=[];
   const start=lines.findIndex(l=>kind(l)===1&&/spell list$/i.test(l.t));
   if(start>=0){
     const end=lines.findIndex((l,i)=>i>start&&kind(l)===1);
-    const body=lines.slice(start+1,end<0?lines.length:end);
-    const first=body.findIndex(l=>/(Cantrips|\d\w\w-[Ll]evel)/.test(l.t));
-    const cells=[];
-    body.slice(Math.max(0,first)).forEach(l=>{ if(kind(l)&&!/(Cantrips|\d\w\w-level)/i.test(l.t)) return;
-      if(kind(l)){ cells.push({t:l.t,k:[l.page,l.col,0,l.y]}); return; }
-      const halves=[l.it.filter(a=>a.x-l.left<105),l.it.filter(a=>a.x-l.left>=105)];
-      halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\bll\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Nec|Tra)\.? /,''); if(t&&t!=='(LL)'&&!/^(School Spell ?)+$/i.test(t)&&h.some(a=>a.h>=8)) cells.push({t,k:[l.page,l.col,i,l.y]}); }); });
-    cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
-    const lists={}; let cur=null;
-    cells.forEach(c=>{ const m=c.t.match(/^(Cantrips|\d\w\w-[Ll]evel)/); if(m){ cur=m[1].replace('level','Level'); lists[cur]=lists[cur]||[]; } else if(cur){ lists[cur].push(c.t); spellNames.push(c.t.replace(/\s*(\(.*?\)|\*+)/g,'').trim().toLowerCase()); } });
-    const order=Object.keys(lists).sort((a,b)=>(parseInt(a)||0)-(parseInt(b)||0));
-    if(order.length) ref.push({n:'Spell list',x:order.map(k=>'**'+k+':** '+lists[k].join(', ')).join('\n\n')});
+    const found=spellList(lines.slice(start+1,end<0?lines.length:end));
+    if(found){ ref.push({n:'Spell list',x:found.text}); spellNames.push(...found.names); }
   }
 
   // 7. numbers the sheet needs
