@@ -4,6 +4,50 @@ function loadPdfLib(){ return pdflibP=pdflibP||new Promise((ok,no)=>{ const s=do
 // the PDF fonts only hold Western European letters
 const pdfText=v=>String(v??'').replace(/[−‐‑]/g,'-').replace(/→/g,'->').replace(/[✦★]/g,'*').replace(/\r/g,'').replace(/[^\n\x20-\x7e\xa0-\xff‘’“”–—…•€]/g,'');
 
+// Features don't fit fixed boxes at high level: draw them on as many pages as they need, each box as tall as its text,
+// in place of the four blank Class Features pages (2 to 5).
+async function featurePages(lib,doc,form,font,c,list){
+  const res=await fetch('sheet-features.pdf'); if(!res.ok) throw new Error('sheet-features.pdf');
+  const [bg]=await doc.embedPdf(await res.arrayBuffer()), bold=await doc.embedFont(lib.StandardFonts.HelveticaBold);
+  for(const f of form.getFields()) if(/^p(2|3|3b|3c)\./.test(f.getName())) form.removeField(f);
+  for(let i=0;i<4;i++) doc.removePage(1);
+  const ink=lib.rgb(.09,.1,.1), soft=lib.rgb(.36,.39,.37), line=lib.rgb(.29,.35,.33), gold=lib.rgb(.56,.42,.15);
+  const W=264.5, IN=W-18, X=[30,300.8], TOP=776, END=28;
+  const wrap=(text,f,size)=>{ const out=[]; for(const para of pdfText(text).split('\n')){ let cur='';
+    for(let word of para.split(/\s+/).filter(Boolean)){
+      while(f.widthOfTextAtSize(word,size)>IN){ let n=word.length; while(n>1&&f.widthOfTextAtSize(word.slice(0,n),size)>IN) n--; if(cur) out.push(cur); cur=''; out.push(word.slice(0,n)); word=word.slice(n); }
+      const t=cur?cur+' '+word:word; if(f.widthOfTextAtSize(t,size)>IN){ out.push(cur); cur=word; } else cur=t; }
+    if(cur) out.push(cur); } return out; };
+  let page=null, col=1, y=END, pages=0;
+  const nextColumn=()=>{ if(page&&col===0){ col=1; } else { page=doc.insertPage(1+pages++,[595.28,841.89]); page.drawPage(bg);
+      page.drawText(pdfText(c.name),{x:373,y:792,size:11,font,color:ink}); col=0; } y=TOP; };
+  const text=(t,x,ty,size,f,color)=>page.drawText(t,{x,y:ty,size,font:f,color});
+  for(const f of list){
+    const title=wrap(f.n,bold,10.5), src=[f.src,f.lvl?'level '+f.lvl:'',f.rest==='sr'?'refills on a Short or Long Rest':f.rest==='lr'?'refills on a Long Rest':''].filter(Boolean).join(' · ');
+    let meta=wrap(src,font,7.5), body=wrap(String(f.x||'').replace(/\*\*/g,'').replace(/^\|[-|: ]+\|$\n?/gm,''),font,8.5), first=true;
+    const max=Math.min(30,f.max||0), pipRows=Math.ceil(max/20);
+    for(;;){
+      const head=first?title.length*12.5+meta.length*9.5+pipRows*12+4:14, need=head+body.length*10+14;
+      // keep a box in one piece when a column can hold it
+      if(y-need<END&&(need<=TOP-END||y-head-40<END)) nextColumn();
+      const fit=y-need>=END?body.length:Math.floor((y-END-head-14)/10);
+      const h=head+fit*10+14, x=X[col];
+      page.drawRectangle({x,y:y-h,width:W,height:h,borderColor:line,borderWidth:.8,color:lib.rgb(1,1,1)});
+      let ty=y-15;
+      if(first){
+        for(const l of title){ text(l,x+9,ty,10.5,bold,gold); ty-=12.5; }
+        for(const l of meta){ text(l,x+9,ty+1,7.5,font,soft); ty-=9.5; }
+        for(let i=0;i<max;i++) page.drawCircle({x:x+13+(i%20)*11,y:ty+1-Math.floor(i/20)*12,size:4,borderColor:line,borderWidth:.8,color:i<(f.used||0)?ink:lib.rgb(1,1,1)});
+        ty-=pipRows*12+4;
+      } else { text(wrap(f.n+' (continued)',bold,9)[0],x+9,ty+1,9,bold,gold); ty-=14; }
+      for(const l of body.slice(0,fit)){ if(l) text(l,x+9,ty,8.5,font,ink); ty-=10; }
+      y-=h+7; body=body.slice(fit); first=false;
+      if(!body.length) break;
+      nextColumn();
+    }
+  }
+}
+
 async function fillSheet(c){
   const lib=await loadPdfLib(), res=await fetch('sheet.pdf'); if(!res.ok) throw new Error('sheet.pdf');
   const doc=await lib.PDFDocument.load(await res.arrayBuffer()), form=doc.getForm();
@@ -21,7 +65,7 @@ async function fillSheet(c){
   const h=sheetOf(c), v=veilOf(h), g=gearOf(h), st=storyOf(h), pb=prof(c.level);
   const mod=k=>md5(h.ab[k]||10), sk=([n,k])=>mod(k)+(h.sk[n]===2?pb*2:h.sk[n]===1?pb:0);
   const dice=hitDice(c), cl=parts(c);
-  for(const p of ['p1','p2','p3','p3b','p4','p5','p6','p7','p8','p9','p10']) T(p+(p==='p1'?'.Character_Name':'.name'),c.name);
+  for(const p of ['p1','p2','p3','p3b','p3c','p4','p5','p6','p7','p8','p9','p10']) T(p+(p==='p1'?'.Character_Name':'.name'),c.name);
 
   T('p1.Class_&_Level',c.cls+' '+cl[0].lv); T('p1.Multiclass_&_Level',cl.slice(1).map(p=>p.cls+' '+p.lv).join(' / ')); T('p1.Total_Level',c.level); T('p1.Species',h.species); T('p1.Background',h.bg);
   T('p1.Armor_Class',h.ac+(h.shield?2:0),0,16); C('p1.Shield',h.shield);
@@ -41,17 +85,8 @@ async function fillSheet(c){
   pips('p1.Exhaustion_1',h.exh>=1?1:0); for(let i=2;i<=6;i++) C('p1.Exhaustion_'+i,h.exh>=i);
   T('p1.Conditions',h.cond.join(', '));
   h.wpn.slice(0,6).forEach((w,i)=>{ const r='r'+(i+1); T('p1.Weapon_Name_'+r,w.n); T('p1.Weapon_Atk_/_DC_'+r,w.atk); T('p1.Weapon_Damage_&_Type_'+r,w.dmg); T('p1.Weapon_Notes_'+r,w.notes); });
-  T('p1.Features_Overview',h.ft.map(f=>f.n).join('\n'));
+  T('p1.Features_Overview',h.ft.map(f=>f.n).join(h.ft.length>12?' • ':'\n'));
   T('p1.Species_Traits',h.notes.traits); T('p1.Feats',h.notes.feats); T('p1.Training_Tools',h.notes.prof);
-
-  // 30 feature boxes over three pages
-  h.ft.slice(0,30).forEach((f,i)=>{
-    const p=['p2','p3','p3b'][Math.floor(i/10)]+'.', j=i%10;
-    T(p+'Feature_Name',f.n,j); T(p+'Feature_Level',f.lvl||'',j); C(p+'Source_'+f.src,true,j);
-    C(p+'Recharge_SR',f.rest==='sr',j); C(p+'Recharge_LR',f.rest==='lr',j);
-    pips(p+'Uses',Math.min(8,f.used||0),j*8);
-    T(p+'Feature_Description',(f.max?`Uses: ${f.max}. `:'')+(f.x||''),j);
-  });
 
   // spellcasting
   const known=Object.keys(c.known).map(byId).filter(Boolean).sort(cmp), mx=maxSlots(c);
@@ -84,6 +119,7 @@ async function fillSheet(c){
   pips('p10.Plague_save_success',v.ps); pips('p10.Plague_save_fail',v.pf);
   // draw the typed values now and list their fonts in the form, so every viewer shows them the same way
   const font=await doc.embedFont(lib.StandardFonts.Helvetica), dings=await doc.embedFont(lib.StandardFonts.ZapfDingbats);
+  if(h.ft.length) await featurePages(lib,doc,form,font,c,h.ft);
   form.updateFieldAppearances(font);
   const N=lib.PDFName.of, acro=form.acroForm.dict, dr=acro.lookup(N('DR'),lib.PDFDict).lookup(N('Font'),lib.PDFDict);
   dr.set(N(font.name),font.ref); dr.set(N('Helv'),font.ref); dr.set(N('ZaDb'),dings.ref); acro.delete(N('NeedAppearances'));
