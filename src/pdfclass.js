@@ -157,7 +157,7 @@ function parseClassPdf(pages, docTitle){
       // a raised mark belongs to the word before it
       l.it.filter(mark).forEach(a=>{ const before=big.filter(b=>b.x<a.x).pop(); if(before){ const h=halves[side(before)]; h.splice(h.indexOf(before)+1,0,a); } });
       halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\b(?:ll)+\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Ilu|Nec|Tra|Trs)\b\.? /,'').replace(/^[—─] ?/,'');
-        if(t&&!/^(School Spell ?)+$|^,|Guide to|\.$/i.test(t)) // not a stray bit of the introduction
+        if(t&&t.length<39&&!/^(School Spell ?)+$|^,|Guide to|\.$/i.test(t)) // not a stray bit of the introduction
           cells.push({t,k:wide?[l.page,l.y,l.col,i]:[l.page,l.col,i,l.y]}); });
     });
     cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
