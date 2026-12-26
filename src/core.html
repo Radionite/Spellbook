@@ -113,6 +113,7 @@ ul.spells li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var
 .classes{font-family:var(--util);font-size:12.5px;color:var(--muted);letter-spacing:.04em;margin-top:6px}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .btn{min-height:44px;padding:0 16px;border-radius:3px;border:1px solid var(--gold);background:transparent;color:var(--gold-hi);font-family:var(--util);font-weight:600;font-size:14px;letter-spacing:.06em}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .btn.solid{background:var(--gold);color:var(--void)}
 .btn.blood{border-color:var(--blood);color:var(--blood-hi)}
 .btn.quiet{border-color:var(--line);color:var(--ink)}
@@ -801,8 +802,8 @@ function renderSheet(){
   const sv=k=>mod(k)+(h.sv[k]?pb:0), sk=([n,k])=>mod(k)+(h.sk[n]===2?pb*2:h.sk[n]===1?pb:0);
   const perc=10+sk(['Perception','wis']), hpw=Math.max(0,Math.min(100,Math.round(100*h.hp.cur/Math.max(1,h.hp.max))));
   const dice=hitDice(c);
-  el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:0"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)}${isMulti(c)?'':' '+c.level}${isMulti(c)?' '+parts(c)[0].lv+esc(c.more.map(p=>' / '+p.cls+' '+p.lv).join('')):''}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
-    <div class="castrow" style="margin:0"><button class="chip" type="button" id="insp" aria-pressed="${!!h.insp}">${h.insp?'✦ ':''}Heroic Inspiration</button>${c.level<20?'<button class="chip" type="button" id="lvlUp">Level up</button>':''}</div></div>
+  el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:min(100%,12rem)"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)}${isMulti(c)?' '+parts(c)[0].lv+esc(c.more.map(p=>' / '+p.cls+' '+p.lv).join('')):' '+c.level}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
+    <div class="castrow" style="margin:0;flex-wrap:wrap"><button class="chip" type="button" id="insp" aria-pressed="${!!h.insp}">${h.insp?'✦ ':''}Heroic Inspiration</button>${c.level<20?'<button class="chip" type="button" id="lvlUp">Level up</button>':''}<button class="chip" type="button" id="printPdf">Print sheet</button></div></div>
   <div class="shmain"><div class="col sh-core">
   <div class="vit">
     <div class="cell hp"><div><span class="lab">Hit points</span><div class="big">${h.hp.cur}<span style="font-size:18px;color:var(--muted)"> / ${h.hp.max}</span>${h.hp.tmp?`<span style="font-size:17px;color:var(--veil)"> +${h.hp.tmp} temp</span>`:''}</div><div class="bar"><i style="width:${hpw}%"></i></div></div>
@@ -846,6 +847,7 @@ function renderSheet(){
   <p class="note">Short rest refills SR features${isPact(c)?' and Pact slots':''}. Long rest refills HP, hit dice, spell slots and all features, and removes one level of exhaustion.</p>`;
   const S2=()=>{save();renderSheet();};
   bindExtras(c,h,el,S2);
+  $('#printPdf').addEventListener('click',e=>printSheet(c,e.currentTarget));
   $('#lvlUp')?.addEventListener('click',()=>openLevelUp(c));
   const num=(id,fn)=>$('#'+id).addEventListener('change',e=>{ const v=parseInt(e.target.value,10); if(!isNaN(v)){ fn(v); S2(); } });
   num('f-ac',v=>h.ac=v-(h.shield?2:0)); num('f-init',v=>h.initAdj=v-mod('dex')); num('f-pass',v=>h.passAdj=v-perc); num('f-speed',v=>h.speed=Math.max(0,v)); num('f-hpmax',v=>{h.hp.max=Math.max(1,v); h.hp.cur=Math.min(h.hp.cur,h.hp.max);}); num('f-tmp',v=>h.hp.tmp=Math.max(0,v));
@@ -894,6 +896,7 @@ function libImport(o){
 }
 function libCount(){ return LIBCATS.reduce((a,[k])=>a+(S.lib[k]||[]).length,0); }
 /*PDFCLASS*/
+/*SHEETPDF*/
 let pdfjsP=null;
 function loadPdfjs(){ return pdfjsP=pdfjsP||import(new URL('pdf.min.mjs',document.baseURI).href).then(m=>{ m.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.mjs',document.baseURI).href; return m; }).catch(e=>{ pdfjsP=null; throw e; }); }
 // Read a class PDF on this phone. Nothing is sent anywhere.
