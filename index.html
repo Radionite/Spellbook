@@ -1159,7 +1159,7 @@ function parseClassPdf(pages, docTitle){
   const lines=[];
   pages.forEach(p=>{ const mid=p.width/2-6;
     [0,1].forEach(col=>{
-      const its=p.items.filter(a=>!skip.has(a)&&(a.x<mid?0:1)===col&&a.y<p.height-55);
+      const its=p.items.filter(a=>!skip.has(a)&&(a.x<mid?0:1)===col&&a.y<p.height-40); // columns can run almost to the page edge
       const left=col?mid+23:47;
       rows(its,4).forEach(l=>{ const t=join(l.it); if(!t) return; const h=Math.max(...l.it.map(a=>a.h));
         lines.push({t,h,y:l.y,x:l.it[0].x-left,f:l.it[0].f,it:l.it,page:p.n,col,left}); });
@@ -1231,7 +1231,7 @@ function parseClassPdf(pages, docTitle){
 
   // a spell list: two narrow lists side by side in each column
   function spellList(body){
-    const HEAD=/^(Cantrips|\d\w\w-level)/i;
+    const HEAD=/^(Cantrips|\d\w\w[- ]level)/i;
     const first=body.findIndex(l=>HEAD.test(l.t)&&l.h>=10.8);
     if(first<0) return null;
     // "School Spell" tables run across the whole page under one heading, so they go by height
@@ -1240,16 +1240,18 @@ function parseClassPdf(pages, docTitle){
     body.slice(first).forEach(l=>{
       if(HEAD.test(l.t)&&kind(l)){ cells.push({t:l.t,k:wide?[l.page,l.y,0,0]:[l.page,l.col,0,l.y]}); return; }
       if(kind(l)) return;
-      const big=l.it.filter(a=>a.h>=8), halves=[[],[]], side=a=>a.x-l.left<105?0:1;
+      const mark=a=>a.h<8||a.s.trim()==='*';
+      const big=l.it.filter(a=>!mark(a)), halves=[[],[]], side=a=>a.x-l.left<105?0:1;
       big.forEach(a=>halves[side(a)].push(a));
       // a raised mark belongs to the word before it
-      l.it.filter(a=>a.h<8).forEach(a=>{ const before=big.filter(b=>b.x<a.x).pop(); if(before){ const h=halves[side(before)]; h.splice(h.indexOf(before)+1,0,a); } });
-      halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\b(?:ll)+\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Ilu|Nec|Tra|Trs)\b\.? /,'');
-        if(t&&!/^(School Spell ?)+$/i.test(t)) cells.push({t,k:wide?[l.page,l.y,l.col,i]:[l.page,l.col,i,l.y]}); });
+      l.it.filter(mark).forEach(a=>{ const before=big.filter(b=>b.x<a.x).pop(); if(before){ const h=halves[side(before)]; h.splice(h.indexOf(before)+1,0,a); } });
+      halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\b(?:ll)+\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Ilu|Nec|Tra|Trs)\b\.? /,'').replace(/^[—─] ?/,'');
+        if(t&&!/^(School Spell ?)+$|^,|Guide to|\.$/i.test(t)) // not a stray bit of the introduction
+          cells.push({t,k:wide?[l.page,l.y,l.col,i]:[l.page,l.col,i,l.y]}); });
     });
     cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
     const lists={}, names=[]; let cur=null;
-    cells.forEach(c=>{ const m=c.t.match(HEAD); if(m){ cur=m[1].replace(/level/i,'Level'); lists[cur]=lists[cur]||[]; } else if(cur){ lists[cur].push(c.t); names.push(c.t.replace(/\s*(\(.*?\)|\*+)/g,'').trim().toLowerCase()); } });
+    cells.forEach(c=>{ const m=c.t.match(HEAD); if(m){ cur=m[1].replace(/[- ]level/i,'-Level'); lists[cur]=lists[cur]||[]; } else if(cur){ lists[cur].push(c.t); names.push(c.t.replace(/\s*(\(.*?\)|\*+)/g,'').trim().toLowerCase()); } });
     const order=Object.keys(lists).sort((a,b)=>(parseInt(a)||0)-(parseInt(b)||0));
     if(!order.length) return null;
     const intro=toText(body.slice(0,first));
