@@ -20,13 +20,13 @@ async function fillSheet(c){
 
   const h=sheetOf(c), v=veilOf(h), g=gearOf(h), st=storyOf(h), pb=prof(c.level);
   const mod=k=>md5(h.ab[k]||10), sk=([n,k])=>mod(k)+(h.sk[n]===2?pb*2:h.sk[n]===1?pb:0);
-  const die=HD[c.cls]||cclass(c.cls)?.hd||8;
+  const dice=hitDice(c), cl=parts(c);
   for(const p of ['p1','p2','p3','p3b','p4','p5','p6','p7','p8','p9','p10']) T(p+(p==='p1'?'.Character_Name':'.name'),c.name);
 
-  T('p1.Class_&_Level',c.cls+' '+c.level); T('p1.Total_Level',c.level); T('p1.Species',h.species); T('p1.Background',h.bg);
+  T('p1.Class_&_Level',c.cls+' '+cl[0].lv); T('p1.Multiclass_&_Level',cl.slice(1).map(p=>p.cls+' '+p.lv).join(' / ')); T('p1.Total_Level',c.level); T('p1.Species',h.species); T('p1.Background',h.bg);
   T('p1.Armor_Class',h.ac+(h.shield?2:0),0,16); C('p1.Shield',h.shield);
   T('p1.HP_Current',h.hp.cur,0,16); T('p1.HP_Temp',h.hp.tmp||''); T('p1.HP_Max',h.hp.max,0,14);
-  T('p1.Hit_Dice_Spent',h.hd.spent||''); T('p1.Hit_Dice_Max',c.level+'d'+die);
+  T('p1.Hit_Dice_Spent',dice.reduce((a,d)=>a+d.spent,0)||''); T('p1.Hit_Dice_Max',dice.map(d=>d.total+'d'+d.die).join(' + '));
   pips('p1.Death_Successes',h.ds.s); pips('p1.Death_Failures',h.ds.f);
   T('p1.Proficiency_Bonus',sgn(pb)); C('p1.Heroic_Inspiration',h.insp);
   for(const [k,n] of AB){
@@ -59,7 +59,7 @@ async function fillSheet(c){
     const cs=castStats(c);
     T('p6.Spellcasting_Ability',ABIL[cs.a]); T('p6.Spellcasting_Modifier',sgn(md5(cs.sc))); T('p6.Spell_Save_DC',8+pb+md5(cs.sc)+(c.bonus||0)); T('p6.Spell_Attack_Bonus',sgn(pb+md5(cs.sc)+(c.bonus||0)));
     const slots=mx.map((n,i)=>[n,Math.min(c.spent[i]||0,n)]);
-    if(isPact(c)){ const [n,l]=pact(c.level); slots[l-1]=[n,Math.min(c.pactSpent||0,n)]; }
+    if(isPact(c)){ const [n,l]=pactSlots(c); const [n0,u0]=isMulti(c)?slots[l-1]:[0,0]; slots[l-1]=[n0+n,u0+Math.min(c.pactSpent||0,n)]; }
     slots.forEach(([n,used],i)=>{ if(n>0){ T('p6.Slots_Total_L'+(i+1),n); pips('p6.Slot_used_L'+(i+1),used); } });
   }
   known.slice(0,69).forEach((s,i)=>{

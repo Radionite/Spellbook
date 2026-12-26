@@ -359,9 +359,29 @@ const FULLC=['Bard','Cleric','Druid','Sorcerer','Wizard'], HALFC=['Paladin','Ran
 const CASTERS={full:'Full caster (like Wizard)',half:'Half caster (like Paladin)',third:'Third caster (like Eldritch Knight)',pact:'Pact Magic (like Warlock)',none:'No spell slots'};
 function cclass(name){ return (S.classes||[]).find(k=>k.name===name)||null; }
 function casterOf(cls){ const k=cclass(cls); if(k) return k.caster; return FULLC.includes(cls)?'full':HALFC.includes(cls)?'half':cls==='Warlock'?'pact':'none'; }
-function isPact(c){ return casterOf(c.cls)==='pact'&&!c.custom; }
+// c.cls is the first class and c.level the total level; c.more holds any other classes as {cls,lv}
+function parts(c){ const more=c.more||[]; return [{cls:c.cls,lv:Math.max(1,c.level-more.reduce((a,p)=>a+p.lv,0))}].concat(more); }
+const isMulti=c=>!!(c.more&&c.more.length);
+const classLine=c=>isMulti(c)?parts(c).map(p=>p.cls+' '+p.lv).join(' / '):c.cls;
+const pactPart=c=>parts(c).find(p=>casterOf(p.cls)==='pact');
+const pactSlots=c=>pact(pactPart(c).lv);
+function isPact(c){ return !!pactPart(c)&&!c.custom; }
+const hitDie=cls=>HD[cls]||cclass(cls)?.hd||8;
+// hit dice by size; a character with one size keeps the old single counter
+function hitDice(c){ const t={}; parts(c).forEach(p=>{ const d=hitDie(p.cls); t[d]=(t[d]||0)+p.lv; });
+  const h=sheetOf(c), sizes=Object.keys(t).map(Number).sort((a,b)=>b-a);
+  return sizes.map(d=>({die:d,total:t[d],spent:Math.min(t[d],sizes.length>1?(h.hd.by||{})[d]||0:h.hd.spent||0)})); }
+function spendDie(c,die){ const h=sheetOf(c), all=hitDice(c);
+  if(all.length>1){ h.hd.by=h.hd.by||{}; h.hd.by[die]=all.find(x=>x.die===die).spent+1; } else h.hd.spent=all[0].spent+1; }
 function allClasses(){ return CLASSES.concat((S.classes||[]).map(k=>k.name)); }
 function inClass(s,cls){ if(s.c.includes(cls)) return true; const k=cclass(cls); return !!(k&&k.spells.includes(s.id)); }
+function multiSlots(c){
+  const casting=parts(c).filter(p=>['full','half','third'].includes(casterOf(p.cls))&&(casterOf(p.cls)!=='third'||p.lv>=3));
+  // with only one casting class, its own table applies
+  if(casting.length<2) return casting.length?autoSlots(casting[0].cls,casting[0].lv):new Array(9).fill(0);
+  const lv=casting.reduce((a,p)=>{ const t=casterOf(p.cls); return a+(t==='full'?p.lv:t==='half'?Math.ceil(p.lv/2):Math.floor(p.lv/3)); },0);
+  const out=new Array(9).fill(0); FULL[Math.min(20,lv)-1].forEach((n,i)=>out[i]=n); return out;
+}
 function autoSlots(cls,lvl){
   const a=new Array(9).fill(0);
   let row=null; const t=casterOf(cls);
@@ -399,29 +419,48 @@ const C2=[2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4], C3=[3,3,3,4,4,4,4,4,4,5,5,5,
 const CANT={Bard:C2,Druid:C2,Warlock:C2,Cleric:C3,Wizard:C3,Sorcerer:C4};
 const PREPRULES={full:'Like Wizard, Cleric, Druid, Bard',sorc:'Like Sorcerer',half:'Like Paladin, Ranger',pact:'Like Warlock',modlevel:'Ability modifier + level',modhalf:'Ability modifier + half level',none:'No limit'};
 function prepRule(cls){ const k=cclass(cls); if(k) return k.prep||({full:'full',half:'half',pact:'pact',third:'modhalf'}[k.caster]||'none'); return PREPCLS[cls]||'none'; }
-function autoPrep(c){ const r=prepRule(c.cls), L=Math.max(1,Math.min(20,c.level));
+function classPrep(cls,lv,score){ const r=prepRule(cls), L=Math.max(1,Math.min(20,lv));
   if(PREP[r]) return PREP[r][L-1];
-  const mod=Math.floor(((c.score||10)-10)/2);
+  const mod=Math.floor(((score||10)-10)/2);
   if(r==='modlevel') return Math.max(1,mod+L);
   if(r==='modhalf') return Math.max(1,mod+Math.floor(L/2));
   return null; }
+// some uploaded classes give their prepared-spell numbers per level
+function libKnown(cls,lv){ const x=(S.lib.classes||[]).find(y=>!y.ext&&y.cls===cls); return x&&(x.known||{})[lv]; }
+// several classes each prepare as if on their own; the numbers add up
+function autoPrep(c){
+  if(!isMulti(c)) return classPrep(c.cls,c.level,c.score);
+  const n=parts(c).map((p,i)=>{ const sc=i?(c.sheet&&c.sheet.ab[defAbil(p.cls)]):c.score; return libKnown(p.cls,p.lv)||classPrep(p.cls,p.lv,sc); }).filter(v=>v!==null&&v!==undefined);
+  return n.length?n.reduce((a,v)=>a+v,0):null; }
 function prepLimit(c){ return Number.isInteger(c.prepLimit)?c.prepLimit:autoPrep(c); }
-function cantLimit(c){ const t=CANT[c.cls]; return t?t[Math.max(1,Math.min(20,c.level))-1]:null; }
+function cantLimit(c){ const n=parts(c).map(p=>CANT[p.cls]?CANT[p.cls][Math.max(1,Math.min(20,p.lv))-1]:null).filter(v=>v!==null); return n.length?n.reduce((a,v)=>a+v,0):null; }
 const FULLLIST=['Cleric','Druid','Paladin','Ranger'];
 function defFull(cls){ const k=cclass(cls); return k?!!k.full:FULLLIST.includes(cls); }
-function topLevel(c){ let t=0; maxSlots(c).forEach((n,i)=>{ if(n>0) t=i+1; }); if(isPact(c)) t=Math.max(t,pact(c.level)[1]); return t; }
+function topLevel(c){ let t=0; maxSlots(c).forEach((n,i)=>{ if(n>0) t=i+1; }); if(isPact(c)) t=Math.max(t,pactSlots(c)[1]); return t; }
 // Add every class spell the character can cast (level 1 up to their highest slot), unprepared. Never removes.
-function fillList(c,force){ const t=topLevel(c); let n=0; c.removed=c.removed||{}; all().forEach(s=>{ if(s.l>=1&&s.l<=t&&inClass(s,c.cls)&&!(s.id in c.known)&&(force||!c.removed[s.id])){ c.known[s.id]=false; delete c.removed[s.id]; n++; } }); return n; }
+function fillList(c,force){ let n=0; c.removed=c.removed||{};
+  parts(c).forEach((p,i)=>{
+    if(!force&&!(i?defFull(p.cls):wantsFull(c))) return;
+    const t=isMulti(c)?topLevel({cls:p.cls,level:p.lv,custom:null}):topLevel(c);
+    all().forEach(s=>{ if(s.l>=1&&s.l<=t&&inClass(s,p.cls)&&!(s.id in c.known)&&(force||!c.removed[s.id])){ c.known[s.id]=false; delete c.removed[s.id]; n++; } });
+  });
+  return n; }
 const wantsFull=c=>c.full==null?defFull(c.cls):!!c.full;
-function autoFill(){ let n=0; S.chars.forEach(c=>{ if(wantsFull(c)) n+=fillList(c,false); }); if(n) save(); return n; }
+function autoFill(){ let n=0; S.chars.forEach(c=>{ n+=fillList(c,false); }); if(n) save(); return n; }
 const isAlways=(c,id)=>!!(c.always&&c.always[id]);
 const isPrep=(c,id)=>!!(c.known[id]||isAlways(c,id));
 function defAbil(cls){ const k=cclass(cls); if(k&&k.abil) return k.abil; return {Wizard:'int',Cleric:'wis',Druid:'wis',Ranger:'wis'}[cls]||'cha'; }
 const prof=l=>2+Math.floor((l-1)/4);
 const sgn=n=>(n>=0?'+':'')+n;
-function castStats(c){ const a=c.abil||defAbil(c.cls), sc=(c.sheet&&c.sheet.ab&&c.sheet.ab[a])||c.score||10, mod=Math.floor((sc-10)/2), b=c.bonus||0, p=prof(c.level);
+function castStats(c){
+  // a multiclass character whose first class casts nothing uses the first class that does
+  const other=isMulti(c)&&!c.abil&&casterOf(c.cls)==='none'?c.more.find(p=>casterOf(p.cls)!=='none'):null;
+  const a=c.abil||defAbil(other?other.cls:c.cls), sc=(c.sheet&&c.sheet.ab&&c.sheet.ab[a])||(other?10:c.score)||10, mod=Math.floor((sc-10)/2), b=c.bonus||0, p=prof(c.level);
   return {a,sc,mod,b,p,dc:8+p+mod+b,atk:p+mod+b}; }
-function statStrip(c){ const t=castStats(c); return `<div class="castnums"><div><span>Spell save DC</span><b>${t.dc}</b></div><div><span>Spell attack</span><b>${sgn(t.atk)}</b></div><div><span>${ABIL[t.a].slice(0,3).toUpperCase()} modifier</span><b>${sgn(t.mod)}</b></div></div>`; }
+function statStrip(c){ const t=castStats(c);
+  const others=parts(c).slice(1).filter(p=>casterOf(p.cls)!=='none'&&defAbil(p.cls)!==t.a).map(p=>{ const o=castStats(Object.assign({},c,{cls:p.cls,abil:null,score:null}));
+    return `<p class="note">${esc(p.cls)} spells use ${ABIL[o.a]}: save DC ${o.dc}, spell attack ${sgn(o.atk)}.</p>`; }).join('');
+  return `<div class="castnums"><div><span>Spell save DC</span><b>${t.dc}</b></div><div><span>Spell attack</span><b>${sgn(t.atk)}</b></div><div><span>${ABIL[t.a].slice(0,3).toUpperCase()} modifier</span><b>${sgn(t.mod)}</b></div></div>`+others; }
 function newChar(name,cls,level){ return {id:uid(),name,cls,level,known:{},custom:null,spent:new Array(9).fill(0),pactSpent:0,conc:null}; }
 function seed(){
   const c=Object.assign(newChar('Example wizard','Wizard',5),{score:17,bonus:0,full:false});
@@ -445,7 +484,7 @@ function all(){ return SRD.concat(CAMPAIGN,S.brew); }
 function byId(id){ return SRD.find(s=>s.id===id)||CAMPAIGN.find(s=>s.id===id)||S.brew.find(s=>s.id===id); }
 function srcOf(s){ return s.hb?'hb':s.ev?'ev':'srd'; }
 function me(){ return S.chars.find(c=>c.id===S.active)||S.chars[0]||null; }
-function maxSlots(c){ return c.custom?c.custom.slice():autoSlots(c.cls,c.level); }
+function maxSlots(c){ return c.custom?c.custom.slice():isMulti(c)?multiSlots(c):autoSlots(c.cls,c.level); }
 function lvlLine(s){ return s.l===0?s.s+' cantrip':ORD[s.l]+'-level '+s.s.toLowerCase(); }
 function dur(s){ return s.co&&!/^concentration/i.test(s.d)?'Concentration, '+s.d:s.d; }
 function cmp(a,b){ return a.l-b.l||a.n.localeCompare(b.n); }
@@ -479,7 +518,7 @@ function render(){
   autoFill();
   const c=me();
   $('#whoName').textContent=c?c.name:'No character';
-  $('#whoCls').textContent=c?c.cls+' · level '+c.level:'Tap to add';
+  $('#whoCls').textContent=c?classLine(c)+' · level '+c.level:'Tap to add';
   const v=S.ui.tab;
   if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else if(v==='rules') renderRules(); else renderBrew();
 }
@@ -561,10 +600,10 @@ function renderBook(){
   const shown=onlyPrep?list.filter(s=>s.l===0||isPrep(c,s.id)):list;
   el.innerHTML=`<div class="tally"><div class="${pl!==null&&prepN>pl?'over':''}"><span>Prepared</span><b>${prepN}${pl!==null?' / '+pl:''}</b></div><div><span>Always prepared</span><b>${alN}</b></div><div class="${cl!==null&&cantN>cl?'over':''}"><span>Cantrips</span><b>${cantN}${cl!==null?' / '+cl:''}</b></div></div>
   <div class="count"><span>${pl!==null&&prepN>pl?'Too many prepared. Unprepare '+(prepN-pl)+'.':pl!==null?(pl-prepN)+' more can be prepared':'No prepare limit for this class'}</span><button class="linkbtn" type="button" id="onlyPrep">${onlyPrep?'Show all':'Prepared only'}</button></div>
-  ${topLevel(c)>0&&allClasses().includes(c.cls)?`<div class="actions" style="margin-top:4px"><button class="btn quiet" type="button" id="fillList">Add all ${esc(c.cls)} spells up to ${ORD[topLevel(c)]} level</button></div>`:'<span id="fillList" hidden></span>'}`+
+  ${topLevel(c)>0&&parts(c).some(p=>allClasses().includes(p.cls))?`<div class="actions" style="margin-top:4px"><button class="btn quiet" type="button" id="fillList">${isMulti(c)?'Add all spells of your classes':`Add all ${esc(c.cls)} spells up to ${ORD[topLevel(c)]} level`}</button></div>`:'<span id="fillList" hidden></span>'}`+
     (list.length?groupList(shown,c,true)+'<p class="note">Tap the circle to prepare or unprepare a spell. ✦ means always prepared, which doesn\'t count toward the limit. Open a spell to change that.</p>':'<div class="empty"><b>Your spellbook is empty</b>Open a spell in All spells and tap “Add to spellbook”.</div>');
   $('#onlyPrep').addEventListener('click',()=>{S.ui.onlyPrep=!onlyPrep;save();renderBook();});
-  $('#fillList').addEventListener('click',()=>{ const n=fillList(c,true); save(); renderBook(); toast(n?n+' spells added. Prepare the ones you want.':'Your spellbook already has every '+c.cls+' spell you can cast.'); });
+  $('#fillList').addEventListener('click',()=>{ const n=fillList(c,true); save(); renderBook(); toast(n?n+' spells added. Prepare the ones you want.':'Your spellbook already has every '+(isMulti(c)?'class':c.cls)+' spell you can cast.'); });
 }
 
 function renderSlots(){
@@ -573,7 +612,7 @@ function renderSlots(){
   const mx=maxSlots(c); let h=statStrip(c);
   if(c.conc){ const s=byId(c.conc); h+=`<div class="conc"><div><div class="t">Concentrating</div><div class="s">${esc(s?s.n:'A spell')}</div></div><button class="btn quiet" type="button" id="endConc">End</button></div>`; }
   const rows=[];
-  if(isPact(c)){ const [n,l]=pact(c.level); rows.push({pact:true,l,n,sp:Math.min(c.pactSpent||0,n)}); }
+  if(isPact(c)){ const [n,l]=pactSlots(c); rows.push({pact:true,l,n,sp:Math.min(c.pactSpent||0,n)}); }
   mx.forEach((n,i)=>{ if(n>0) rows.push({l:i+1,n,sp:Math.min(c.spent[i]||0,n)}); });
   if(!rows.length) h+='<div class="empty"><b>No spell slots</b>This class and level have no slots. Use “Edit slots” below to set them by hand.</div>';
   for(const r of rows){
@@ -584,7 +623,7 @@ function renderSlots(){
   <p class="note">${isPact(c)?'A short rest refills Pact slots. A long rest refills everything.':'A long rest refills all slots and ends concentration.'} Tap a diamond to spend or restore a slot.</p>
   <h3 class="sec">Slots for ${esc(c.name)}</h3>
   <p class="lead">Spell save DC and attack use ${esc(ABIL[castStats(c).a])} ${castStats(c).sc}, proficiency ${sgn(prof(c.level))}${c.bonus?' and an extra '+sgn(c.bonus):''}. Change them under Edit on the character.</p>
-  <p class="lead">${c.custom?'You set these by hand.':'Worked out from '+esc(c.cls)+' level '+c.level+'. For multiclass characters or other classes, set them by hand.'}</p>
+  <p class="lead">${c.custom?'You set these by hand.':'Worked out from '+esc(classLine(c))+(isMulti(c)?'':' level '+c.level)+'. For other classes, or casting from a subclass, set them by hand.'}</p>
   <div class="actions"><button class="btn quiet" type="button" id="editSlots">${c.custom?'Change slots':'Edit slots'}</button>${c.custom?'<button class="btn quiet" type="button" id="autoSlots">Use class table</button>':''}</div>
   <div id="slotEditor"></div>`;
   el.innerHTML=h;
@@ -754,7 +793,7 @@ function sheetOf(c){
   return c.sheet; }
 const md5=n=>Math.floor((n-10)/2);
 function longRest(c){ c.spent=new Array(9).fill(0); c.pactSpent=0; c.conc=null;
-  if(c.sheet){ const h=c.sheet; h.hp.cur=h.hp.max; h.hp.tmp=0; h.hd.spent=0; h.ds={s:0,f:0}; if(h.exh>0) h.exh--; h.ft.forEach(f=>{ if(f.rest) f.used=0; }); } }
+  if(c.sheet){ const h=c.sheet; h.hp.cur=h.hp.max; h.hp.tmp=0; h.hd.spent=0; h.hd.by={}; h.ds={s:0,f:0}; if(h.exh>0) h.exh--; h.ft.forEach(f=>{ if(f.rest) f.used=0; }); } }
 function shortRest(c){ c.pactSpent=0; if(c.sheet) c.sheet.ft.forEach(f=>{ if(f.rest==='sr') f.used=0; }); }
 function renderSheet(){
   const el=$('#v-sheet'), c=me();
@@ -762,8 +801,8 @@ function renderSheet(){
   const h=sheetOf(c), pb=prof(c.level), mod=k=>md5(h.ab[k]||10);
   const sv=k=>mod(k)+(h.sv[k]?pb:0), sk=([n,k])=>mod(k)+(h.sk[n]===2?pb*2:h.sk[n]===1?pb:0);
   const perc=10+sk(['Perception','wis']), hpw=Math.max(0,Math.min(100,Math.round(100*h.hp.cur/Math.max(1,h.hp.max))));
-  const die=HD[c.cls]||cclass(c.cls)?.hd||8;
-  el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:min(100%,12rem)"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)} ${c.level}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
+  const dice=hitDice(c);
+  el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:min(100%,12rem)"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)}${isMulti(c)?' '+parts(c)[0].lv+esc(c.more.map(p=>' / '+p.cls+' '+p.lv).join('')):' '+c.level}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
     <div class="castrow" style="margin:0;flex-wrap:wrap"><button class="chip" type="button" id="insp" aria-pressed="${!!h.insp}">${h.insp?'✦ ':''}Heroic Inspiration</button>${c.level<20?'<button class="chip" type="button" id="lvlUp">Level up</button>':''}<button class="chip" type="button" id="printPdf">Print sheet</button></div></div>
   <div class="shmain"><div class="col sh-core">
   <div class="vit">
@@ -774,7 +813,7 @@ function renderSheet(){
     <div class="cell"><span class="lab">Speed</span><input class="num" id="f-speed" type="number" inputmode="numeric" value="${h.speed}" aria-label="Speed"></div>
     <div class="cell"><span class="lab">Proficiency</span><div class="big">${sgn(pb)}</div></div>
     <div class="cell"><span class="lab">Passive Perception</span><input class="num" id="f-pass" type="number" inputmode="numeric" value="${perc+(h.passAdj||0)}" aria-label="Passive Perception"></div>
-    <div class="cell"><span class="lab">Hit dice d${die}</span><div class="big">${c.level-h.hd.spent}<span style="font-size:16px;color:var(--muted)">/${c.level}</span></div><div class="trio"><button class="linkbtn" type="button" id="hdUse">Spend one</button></div></div>
+    ${dice.map(d=>`<div class="cell"><span class="lab">Hit dice d${d.die}</span><div class="big">${d.total-d.spent}<span style="font-size:16px;color:var(--muted)">/${d.total}</span></div><div class="trio"><button class="linkbtn" type="button" data-hd="${d.die}">Spend one</button></div></div>`).join('')}
     <div class="cell"><span class="lab">Max HP</span><input class="num sm" id="f-hpmax" type="number" inputmode="numeric" value="${h.hp.max}" aria-label="Max HP"></div>
     <div class="cell"><span class="lab">Temp HP</span><input class="num sm" id="f-tmp" type="number" inputmode="numeric" value="${h.hp.tmp}" aria-label="Temp HP"></div>
     <div class="cell ds"><span class="lab">Death saves</span><div class="pipsrow"><span class="note">Successes</span>${[0,1,2].map(i=>`<button type="button" class="ok ${h.ds.s>i?'on':''}" data-ds="s" aria-label="Success ${i+1}">✓</button>`).join('')}<span class="note" style="margin-left:10px">Failures</span>${[0,1,2].map(i=>`<button type="button" class="${h.ds.f>i?'on':''}" data-ds="f" aria-label="Failure ${i+1}">✕</button>`).join('')}</div></div>
@@ -823,7 +862,7 @@ function renderSheet(){
   el.querySelectorAll('button[data-ft]').forEach(b=>b.addEventListener('click',()=>openItem('ft',b.dataset.ft)));
   $('#insp').addEventListener('click',()=>{h.insp=!h.insp;S2();});
   $('#shield').addEventListener('click',()=>{h.shield=!h.shield;S2();});
-  $('#hdUse').addEventListener('click',()=>{ if(h.hd.spent<c.level){ h.hd.spent++; S2(); toast('Hit die spent. Roll d'+die+' '+sgn(mod('con'))+' and heal that much.'); } else toast('No hit dice left'); });
+  el.querySelectorAll('[data-hd]').forEach(b=>b.addEventListener('click',()=>{ const die=+b.dataset.hd, d=hitDice(c).find(x=>x.die===die); if(d.spent<d.total){ spendDie(c,die); S2(); toast('Hit die spent. Roll d'+die+' '+sgn(mod('con'))+' and heal that much.'); } else toast('No hit dice left'); }));
   const amt=()=>Math.max(0,parseInt($('#hpAmt').value,10)||0);
   $('#dmg').addEventListener('click',()=>{ let d=amt(); if(!d) return; const t=Math.min(h.hp.tmp,d); h.hp.tmp-=t; d-=t; h.hp.cur=Math.max(0,h.hp.cur-d); S2(); if(h.hp.cur===0) toast(c.name+' is down. Track death saves below.'); else if(c.conc) toast('Took damage while concentrating: make a Constitution save (DC '+Math.max(10,Math.floor(amt()/2))+')'); });
   $('#heal').addEventListener('click',()=>{ const d=amt(); if(!d) return; h.hp.cur=Math.min(h.hp.max,h.hp.cur+d); if(h.hp.cur>0) h.ds={s:0,f:0}; S2(); });
@@ -954,7 +993,8 @@ function openClassEntry(id){
   openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">${x.ext?'Expansion':'Class'}${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   ${x.intro?`<div class="desc">${md(x.intro)}</div>`:''}
   ${c?`<div class="f">${choices.map((k,i)=>`<label for="clOpt${i}">${esc(k.label)}<select id="clOpt${i}" data-clopt>${k.opts.map(o=>`<option ${picked.has(o)?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div>
-  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. Level up on the sheet then adds new features by itself.</p>`:''}
+  ${isMulti(c)&&!parts(c).some(p=>p.cls===x.cls)?`<p class="note">${esc(c.name)} has more than one class. To add this one, tap Level up on the sheet and choose it there.</p>`
+   :`<div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:isMulti(c)?`Adds every ${esc(x.cls)} feature up to ${esc(x.cls)} level ${parts(c).find(p=>p.cls===x.cls).lv}. The other classes stay.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. Level up on the sheet then adds new features by itself.${isMulti(c)||x.ext?'':' To multiclass, use Level up instead.'}</p>`}`:''}
   <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
   ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
     $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast((x.ext?x.n:x.cls)+' added: '+n+' features'); setTab('sheet'); });
@@ -968,11 +1008,10 @@ function sheetClasses(c){
   const ids=new Set(sheetOf(c).ft.filter(f=>f.lib&&f.lib.startsWith('cl-')).map(f=>f.lib));
   return (S.lib.classes||[]).filter(x=>ids.has(x.id)).map(withExpansions);
 }
-// what reaching level nl adds for one class: choices still open, new features, and uses that go up
-function levelPlan(c,x,nl,picks){
-  const h=sheetOf(c), own=h.ft.filter(f=>f.lib===x.id);
-  // the level the features were last brought up to; anything above it is still missing
-  const done=h.ftLv||own.reduce((a,f)=>Math.max(a,f.lvl||1),1);
+// what going from class level `was` to `nl` adds: choices still open, new features, and uses that go up.
+// `done` is the level the features were last brought up to; anything above it is still missing.
+function levelPlan(c,x,was,nl,done,picks){
+  const own=sheetOf(c).ft.filter(f=>f.lib===x.id);
   const had=new Set(own.map(f=>f.opt).filter(Boolean)), ask=[], fresh=new Set();
   (x.choices||[]).forEach((k,i)=>{
     if(k.opts.some(o=>had.has(o))||!x.traits.some(t=>k.opts.includes(t.opt)&&t.lvl<=nl)) return;
@@ -980,27 +1019,36 @@ function levelPlan(c,x,nl,picks){
   });
   const add=x.traits.filter(t=>t.lvl<=nl&&(fresh.has(t.opt)||(t.lvl>done&&(!t.opt||had.has(t.opt))))&&!own.some(f=>f.n===t.n&&(f.opt||'')===t.opt&&f.lvl===t.lvl));
   const more=[];
-  x.traits.forEach(t=>{ if(!t.max) return; const was=usesAt(t,c.level), now=usesAt(t,nl); if(now===was) return;
+  x.traits.forEach(t=>{ if(!t.max) return; const a=usesAt(t,was), now=usesAt(t,nl); if(now===a) return;
     const f=own.find(f=>f.n===t.n&&(f.opt||'')===t.opt); if(f) more.push({f,now}); });
   return {x,ask,add,more};
 }
-function addClass(c,x,opts){
-  const h=sheetOf(c);
-  // an expansion on its own only adds features; the class itself comes from the class PDF
-  if(!x.ext){
+function doneLevel(c,x){ const h=sheetOf(c), own=h.ft.filter(f=>f.lib===x.id);
+  return (h.sync||{})[x.id]||(x.cls===c.cls&&h.ftLv)||own.reduce((a,f)=>Math.max(a,f.lvl||1),own.length?1:0); }
+function markDone(c,x,lv){ const h=sheetOf(c); h.sync=h.sync||{}; h.sync[x.id]=lv; if(x.cls===c.cls) h.ftLv=lv; }
+// the class's own entry, so it has a die, a spell list and a slot type
+function defineClass(x){
   const own=all().filter(s=>(x.list&&s.c.includes(x.list))||(x.spellNames||[]).includes(s.n.toLowerCase())).map(s=>s.id), k=cclass(x.cls);
   if(k){ k.hd=x.hd; k.spells=Array.from(new Set(k.spells.concat(own))); }
   else if(!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:ABIL[x.abil]?x.abil:'int',prep:x.prep,hd:x.hd,full:!!x.list,spells:own});
-  c.cls=x.cls; if(x.abil){ c.abil=x.abil; c.score=h.ab[x.abil]||c.score; }
-  if((x.known||{})[c.level]) c.prepLimit=x.known[c.level]; else delete c.prepLimit;
-  x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; });
+}
+function addClass(c,x,opts){
+  const h=sheetOf(c), mineIdx=parts(c).findIndex(p=>p.cls===x.cls), multi=isMulti(c);
+  const lv=multi&&mineIdx>=0?parts(c)[mineIdx].lv:c.level;
+  // an expansion on its own only adds features; the class itself comes from the class PDF
+  if(!x.ext){
+    defineClass(x);
+    if(!multi){ c.cls=x.cls; if(x.abil){ c.abil=x.abil; c.score=h.ab[x.abil]||c.score; }
+      if((x.known||{})[c.level]) c.prepLimit=x.known[c.level]; else delete c.prepLimit; }
+    if(!multi||mineIdx===0){ x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; }); }
   }
-  const mine=f=>f.lib&&(x.ext?f.lib===x.id:f.lib.startsWith('cl-'));
+  // with one class, a new class replaces the old one's features; with several, only its own
+  const mine=f=>f.lib&&(x.ext||multi?f.lib===x.id:f.lib.startsWith('cl-'));
   const used={}; h.ft.forEach(f=>{ if(mine(f)) used[f.n]=f.used||0; });
   h.ft=h.ft.filter(f=>!mine(f));
-  const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||opts.includes(t.opt)));
-  list.forEach(t=>{ const f=classFeature(t,x,c.level); f.used=Math.min(f.max,used[t.n]||0); h.ft.push(f); });
-  if(!x.ext) h.ftLv=c.level;
+  const list=x.traits.filter(t=>t.lvl<=lv&&(!t.opt||opts.includes(t.opt)));
+  list.forEach(t=>{ const f=classFeature(t,x,lv); f.used=Math.min(f.max,used[t.n]||0); h.ft.push(f); });
+  if(!x.ext) markDone(c,x,lv);
   return list.length;
 }
 function openSpecies(id){
@@ -1176,41 +1224,70 @@ function openThing(kind,idx){
     p.querySelector('#tDel')?.addEventListener('click',()=>{ list.splice(+idx,1); save(); closeSheet(); renderSheet(); toast('Deleted'); });
   });
 }
+// classes this character could multiclass into
+function otherClasses(c){
+  const have=new Set(parts(c).map(p=>p.cls)), lib=(S.lib.classes||[]).filter(x=>!x.ext).map(x=>x.cls);
+  return Array.from(new Set(lib.concat(allClasses()))).filter(n=>!have.has(n)).sort();
+}
 function openLevelUp(c){
-  const h=sheetOf(c), die=HD[c.cls]||cclass(c.cls)?.hd||8, con=md5(h.ab.con||10), avg=Math.max(1,Math.floor(die/2)+1+con), nl=c.level+1;
-  const nxt=Object.assign({},c,{level:nl});
-  const before=topLevel(c), after=topLevel(nxt), pbB=prof(c.level), pbA=prof(nl);
+  const h=sheetOf(c), con=md5(h.ab.con||10), nl=c.level+1;
+  const pbB=prof(c.level), pbA=prof(nl);
   const row=(a,b)=>`<li><span class="t" style="font-size:16.5px">${a}</span><span>${b}</span></li>`;
-  const classes=sheetClasses(c);
-  // some uploaded classes give their prepared-spell numbers per level
-  const known=classes.map(x=>(x.known||{})[nl]).find(Boolean);
-  const prepB=prepLimit(c), prepA=known||(Number.isInteger(c.prepLimit)?c.prepLimit:autoPrep(nxt));
-  const lost=!classes.length&&h.ft.some(f=>f.lib&&f.lib.startsWith('cl-'));
-  openSheet(`<div class="ph"><div><h2>Level ${nl}</h2><div class="sub">${esc(c.name)} · ${esc(c.cls)}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  const have=parts(c);
+  let cls=c.lastUp&&have.some(p=>p.cls===c.lastUp)?c.lastUp:c.cls, picks={}, hpTyped=false;
+  // the character as it will be after putting the level into `cls`
+  const after=()=>{ const n=Object.assign({},c,{level:nl,more:(c.more||[]).map(p=>({cls:p.cls,lv:p.lv}))}), i=have.findIndex(p=>p.cls===cls);
+    if(i>0) n.more[i-1].lv++; else if(i<0) n.more.push({cls,lv:1});
+    // a prepared limit taken from one class's table no longer fits two
+    if(isMulti(n)&&Number.isInteger(n.prepLimit)&&n.prepLimit===libKnown(c.cls,have[0].lv)) delete n.prepLimit;
+    return n; };
+  const entry=()=>{ const own=sheetClasses(c).find(x=>x.cls===cls); if(own) return own;
+    if(have.some(p=>p.cls===cls)) return null;
+    const x=(S.lib.classes||[]).find(y=>!y.ext&&y.cls===cls); return x?withExpansions(x):null; };
+  const plan=()=>{ const x=entry(); if(!x) return null; const i=have.findIndex(p=>p.cls===cls), was=i<0?0:have[i].lv;
+    return levelPlan(c,x,was,was+1,i<0?0:doneLevel(c,x),picks); };
+  openSheet(`<div class="ph"><div><h2>Level ${nl}</h2><div class="sub">${esc(c.name)} · ${esc(classLine(c))}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   <form class="f" id="luf" novalidate>
-    <label for="lu-hp">Hit points gained<input id="lu-hp" type="number" min="1" value="${avg}"></label>
-    <p class="note" style="margin:0">The average is ${avg}: ${Math.floor(die/2)+1} for a d${die}, plus Constitution ${sgn(con)}. If you rolled, type your roll plus ${sgn(con)}.</p>
-    <ul class="rowlist">${row('Hit dice',c.level+' → '+nl)}${pbA>pbB?row('Proficiency bonus',sgn(pbB)+' → '+sgn(pbA)):''}${after>before?row('New spell level',ORD[after]+'-level slots'):''}${prepB!==null&&prepA!==prepB?row('Prepared spells',prepB+' → '+prepA):''}</ul>
-    <div id="lu-ft"></div>
-    <p class="note" style="margin:0">Spell slots update by themselves${wantsFull(c)?', and new class spells go into the spellbook':''}. ${classes.length?'':lost?'Upload the class PDF again in Rules to get new features added here.':'Add any new features on the sheet afterwards.'}</p>
+    <label for="lu-cls">Class that gets the level<select id="lu-cls">${have.map(p=>`<option value="${esc(p.cls)}" ${p.cls===cls?'selected':''}>${esc(p.cls)} ${p.lv} → ${p.lv+1}</option>`).join('')}<optgroup label="Multiclass into">${otherClasses(c).map(n=>`<option value="${esc(n)}">${esc(n)} (new)</option>`).join('')}</optgroup></select></label>
+    <label for="lu-hp">Hit points gained<input id="lu-hp" type="number" min="1" value="1"></label>
+    <p class="note" style="margin:0" id="lu-hpn"></p>
+    <div id="lu-info"></div>
     <div class="actions"><button class="btn solid" type="submit">Level up</button></div>
   </form>`, p=>{
-    const picks=classes.map(()=>({}));
-    const plans=()=>classes.map((x,n)=>levelPlan(c,x,nl,picks[n]));
-    const box=p.querySelector('#lu-ft');
-    const draw=()=>{ const all=plans(); if(!all.length) return;
-      const asks=all.flatMap((q,n)=>q.ask.map(({i,k})=>`<label for="lu-c${n}-${i}">Choose: ${esc(k.label)}<select id="lu-c${n}-${i}" data-pick="${n}:${i}"><option value="">Decide later</option>${k.opts.map(o=>`<option ${picks[n][i]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`)).join('');
-      const add=all.flatMap(q=>q.add), more=all.flatMap(q=>q.more);
-      box.innerHTML=`<div class="f">${asks}</div><h3 class="sec">New features</h3>${add.map(t=>`<details class="libsec"><summary><span class="tag">Lv ${t.lvl}</span>${esc(t.n)}</summary><div class="desc">${md(t.x)}</div></details>`).join('')||`<p class="note">${asks?'Make a choice above to see what it adds.':'No new features at this level.'}</p>`}${more.length?`<ul class="rowlist">${more.map(m=>row(esc(m.f.n)+' uses',m.f.max+' → '+m.now)).join('')}</ul>`:''}`;
-      box.querySelectorAll('[data-pick]').forEach(sel=>sel.addEventListener('change',()=>{ const [n,i]=sel.dataset.pick.split(':'); picks[n][i]=sel.value; draw(); box.querySelector('[data-pick="'+n+':'+i+'"]')?.focus(); }));
+    const box=p.querySelector('#lu-info');
+    const draw=()=>{
+      const die=HD[cls]||cclass(cls)?.hd||(entry()||{}).hd||8, avg=Math.max(1,Math.floor(die/2)+1+con), n=after();
+      if(!hpTyped) p.querySelector('#lu-hp').value=avg;
+      p.querySelector('#lu-hpn').textContent='The average is '+avg+': '+(Math.floor(die/2)+1)+' for a d'+die+', plus Constitution '+sgn(con)+'. If you rolled, type your roll plus '+sgn(con)+'.';
+      const q=plan(), isNew=!have.some(x=>x.cls===cls);
+      const top=topLevel(c), topN=isNew&&!cclass(cls)&&!CLASSES.includes(cls)?top:topLevel(n);
+      const prepB=prepLimit(c), prepA=(!isMulti(n)&&libKnown(cls,nl))||prepLimit(n);
+      let out=`<ul class="rowlist">${row('Hit dice',c.level+' → '+nl)}${pbA>pbB?row('Proficiency bonus',sgn(pbB)+' → '+sgn(pbA)):''}${topN>top?row('New spell level',ORD[topN]+'-level slots'):''}${prepB!==null&&prepA!==null&&prepA!==prepB?row('Prepared spells',prepB+' → '+prepA):''}</ul>`;
+      if(q){
+        const asks=q.ask.map(({i,k})=>`<label for="lu-c${i}">Choose: ${esc(k.label)}<select id="lu-c${i}" data-pick="${i}"><option value="">Decide later</option>${k.opts.map(o=>`<option ${picks[i]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('');
+        out+=`<div class="f">${asks}</div><h3 class="sec">New features</h3>${q.add.map(t=>`<details class="libsec"><summary><span class="tag">Lv ${t.lvl}</span>${esc(t.n)}</summary><div class="desc">${md(t.x)}</div></details>`).join('')||`<p class="note">${asks?'Make a choice above to see what it adds.':'No new features at this level.'}</p>`}${q.more.length?`<ul class="rowlist">${q.more.map(m=>row(esc(m.f.n)+' uses',m.f.max+' → '+m.now)).join('')}</ul>`:''}`;
+      }
+      const lost=!q&&h.ft.some(f=>f.lib&&f.lib.startsWith('cl-'))&&!sheetClasses(c).length;
+      out+=`<p class="note">Spell slots update by themselves${wantsFull(c)?', and new class spells go into the spellbook':''}.${isNew?' A second class gives no new saving throws. Check the rules for the training it does give.':''}${q?'':lost?' Upload the class PDF again in Rules to get new features added here.':' Add any new features on the sheet afterwards.'}</p>`;
+      box.innerHTML=out;
+      box.querySelectorAll('[data-pick]').forEach(sel=>sel.addEventListener('change',()=>{ picks[sel.dataset.pick]=sel.value; draw(); box.querySelector('[data-pick="'+sel.dataset.pick+'"]')?.focus(); }));
     };
+    p.querySelector('#lu-cls').addEventListener('change',e=>{ cls=e.target.value; picks={}; hpTyped=false; draw(); });
+    p.querySelector('#lu-hp').addEventListener('input',()=>hpTyped=true);
     draw();
     p.querySelector('#luf').addEventListener('submit',ev=>{ ev.preventDefault(); const gain=Math.max(1,parseInt($('#lu-hp').value,10)||1);
+      const q=plan(), n=after(), i=have.findIndex(x=>x.cls===cls), now=i<0?1:have[i].lv+1;
+      if(i<0&&q) defineClass(q.x);
+      // moving from one die size to two: keep the dice already spent with their size
+      const before=hitDice(c); if(before.length===1) h.hd.by={[before[0].die]:before[0].spent};
       let added=0;
-      plans().forEach(q=>{ q.more.forEach(m=>{ m.f.max=m.now; m.f.used=Math.min(m.now,m.f.used||0); }); q.add.forEach(t=>h.ft.push(classFeature(t,q.x,nl))); added+=q.add.length; });
-      if(classes.length) h.ftLv=nl;
-      if(known) c.prepLimit=known;
-      c.level=nl; h.hp.max+=gain; h.hp.cur+=gain; save(); closeSheet(); render(); toast(c.name+' is now level '+nl+' · +'+gain+' HP'+(added?' · '+added+' new feature'+(added>1?'s':''):'')); });
+      if(q){ q.more.forEach(m=>{ m.f.max=m.now; m.f.used=Math.min(m.now,m.f.used||0); }); q.add.forEach(t=>h.ft.push(classFeature(t,q.x,now))); added=q.add.length; }
+      const known=!isMulti(n)&&libKnown(cls,nl);
+      c.level=nl; c.more=n.more; c.lastUp=cls;
+      if(known) c.prepLimit=known; else if(isMulti(c)&&!Number.isInteger(n.prepLimit)) delete c.prepLimit;
+      if(q) markDone(c,q.x,now);
+      if(hitDice(c).length===1) h.hd.spent=before.reduce((a,d)=>a+d.spent,0);
+      h.hp.max+=gain; h.hp.cur+=gain; save(); closeSheet(); render(); toast(c.name+' is now '+(isMulti(c)?classLine(c):'level '+nl)+' · +'+gain+' HP'+(added?' · '+added+' new feature'+(added>1?'s':''):'')); });
   });
 }
 
@@ -1281,7 +1358,7 @@ function openSpell(id){
   if(c&&s.l>0){
     const mx=maxSlots(c); const opts=[];
     for(let L=s.l;L<=9;L++){ const left=(mx[L-1]||0)-(c.spent[L-1]||0); if(mx[L-1]>0) opts.push(`<button class="btn ${left>0?'':'quiet'}" type="button" data-cast="${L}" ${left>0?'':'disabled'}>${ORD[L]} · ${left} left</button>`); }
-    if(isPact(c)){ const [n,l]=pact(c.level); const left=n-(c.pactSpent||0); if(l>=s.l) opts.unshift(`<button class="btn" type="button" data-cast="p" ${left>0?'':'disabled'}>Pact ${ORD[l]} · ${left} left</button>`); }
+    if(isPact(c)){ const [n,l]=pactSlots(c); const left=n-(c.pactSpent||0); if(l>=s.l) opts.unshift(`<button class="btn" type="button" data-cast="p" ${left>0?'':'disabled'}>Pact ${ORD[l]} · ${left} left</button>`); }
     if(s.ri) opts.push('<button class="btn quiet" type="button" data-cast="r">As a ritual</button>');
     cast=opts.length?`<h3 class="sec" style="font-size:18px;margin-top:18px">Cast with a slot</h3><div class="castrow">${opts.join('')}</div>`:'<p class="note" style="margin-top:14px">No slots high enough to cast this.</p>';
   } else if(c&&s.co){ cast='<div class="castrow" style="margin-top:14px"><button class="btn" type="button" data-cast="0">Start concentrating</button></div>'; }
@@ -1414,29 +1491,31 @@ function openClassForm(k){
       const n=$('#kn').value.trim(), er=$('#kErr');
       const clash=allClasses().some(x=>x.toLowerCase()===n.toLowerCase()&&(!k||x!==k.name));
       if(!n||clash){ er.textContent=n?'There is already a class called '+n+'. Pick another name.':'Give the class a name.'; er.hidden=false; $('#kn').focus(); return; }
-      if(k){ S.chars.forEach(c=>{ if(c.cls===k.name) c.cls=n; }); k.name=n; k.caster=$('#kt').value; k.abil=$('#ka').value; k.prep=$('#kp').value; k.full=$('#kfull').checked; }
+      if(k){ S.chars.forEach(c=>{ if(c.cls===k.name) c.cls=n; (c.more||[]).forEach(m=>{ if(m.cls===k.name) m.cls=n; }); }); k.name=n; k.caster=$('#kt').value; k.abil=$('#ka').value; k.prep=$('#kp').value; k.full=$('#kfull').checked; }
       else { const b=$('#kb').value; S.classes.push({id:'kc-'+uid(),name:n,caster:$('#kt').value,abil:$('#ka').value,prep:$('#kp').value,full:$('#kfull').checked,spells:b?all().filter(s=>s.c.includes(b)).map(s=>s.id):[]}); }
       save(); render(); closeSheet(); toast(k?'Class saved':'Added '+n+'. Open spells to build its list.');
     });
     p.querySelector('#kDel')?.addEventListener('click',()=>{
-      const users=S.chars.filter(c=>c.cls===k.name).length;
+      const users=S.chars.filter(c=>parts(c).some(p=>p.cls===k.name)).length;
       $('#kConfirm').innerHTML='<p class="err">Delete '+esc(k.name)+'?'+(users?' '+users+' character(s) use it and will switch to Other.':'')+'</p><div class="actions"><button class="btn blood" type="button" id="kDel2">Yes, delete</button><button class="btn quiet" type="button" id="kKeep">Keep it</button></div>';
       $('#kKeep').addEventListener('click',()=>$('#kConfirm').innerHTML='');
-      $('#kDel2').addEventListener('click',()=>{ S.chars.forEach(c=>{ if(c.cls===k.name) c.cls='Other'; }); S.classes=S.classes.filter(x=>x.id!==k.id); if(F.cls===k.name) F.cls=''; save(); closeSheet(); render(); toast('Class deleted'); });
+      $('#kDel2').addEventListener('click',()=>{ S.chars.forEach(c=>{ if(c.cls===k.name) c.cls='Other'; (c.more||[]).forEach(m=>{ if(m.cls===k.name) m.cls='Other'; }); }); S.classes=S.classes.filter(x=>x.id!==k.id); if(F.cls===k.name) F.cls=''; save(); closeSheet(); render(); toast('Class deleted'); });
     });
   });
 }
 
 function openChars(editId){
   const ed=editId?S.chars.find(c=>c.id===editId):null;
-  const lst=S.chars.map(c=>`<li class="${c.id===S.active?'on':''}"><button class="pick" type="button" data-pick="${c.id}"><div class="n">${esc(c.name)}</div><div class="c">${esc(c.cls)} · level ${c.level} · ${Object.keys(c.known).length} spells</div></button><button class="btn quiet" type="button" data-edit="${c.id}">Edit</button></li>`).join('');
+  const lst=S.chars.map(c=>`<li class="${c.id===S.active?'on':''}"><button class="pick" type="button" data-pick="${c.id}"><div class="n">${esc(c.name)}</div><div class="c">${esc(classLine(c))} · level ${c.level} · ${Object.keys(c.known).length} spells</div></button><button class="btn quiet" type="button" data-edit="${c.id}">Edit</button></li>`).join('');
   openSheet(`<div class="ph"><div><h2>Characters</h2><div class="sub">Each character has their own spellbook and slots.</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   ${S.chars.length?`<ul class="chars">${lst}</ul>`:''}
   <h3 class="sec">${ed?'Edit '+esc(ed.name):'New character'}</h3>
   <form class="f" id="cf" novalidate>
     <label for="cn">Name<input id="cn" type="text" maxlength="40" value="${esc(ed?ed.name:'')}" placeholder="Ysolde of Fylson"></label>
     <div class="two"><label for="cc">Class<select id="cc">${allClasses().concat(['Other']).map(x=>`<option ${ed&&ed.cls===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
-    <label for="cl">Level<input id="cl" type="number" min="1" max="20" inputmode="numeric" value="${ed?ed.level:1}"></label></div>
+    <label for="cl">Level<input id="cl" type="number" min="1" max="20" inputmode="numeric" value="${ed?parts(ed)[0].lv:1}"></label></div>
+    <div id="cmore" style="display:grid;gap:10px"></div>
+    <button class="linkbtn" type="button" id="cAddCls">Add another class (multiclass)</button>
     <label for="ca">Spellcasting ability<select id="ca"><option value="">Class default</option>${Object.entries(ABIL).map(([v,t])=>`<option value="${v}" ${ed&&ed.abil===v?'selected':''}>${t}</option>`).join('')}</select></label>
     <div class="two"><label for="csc">Ability score<input id="csc" type="number" min="1" max="30" inputmode="numeric" value="${ed?castStats(ed).sc:16}"></label>
     <label for="cb">Extra bonus<input id="cb" type="number" min="-10" max="10" inputmode="numeric" value="${ed?ed.bonus||0:0}"></label></div>
@@ -1451,15 +1530,31 @@ function openChars(editId){
     p.querySelectorAll('[data-pick]').forEach(b=>b.addEventListener('click',()=>{S.active=b.dataset.pick;save();render();closeSheet();toast('Now using '+me().name);}));
     p.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>openChars(b.dataset.edit)));
     p.querySelector('#cNew')?.addEventListener('click',()=>openChars(null));
+    const moreRow=(m)=>{ const d=document.createElement('div'); d.className='two';
+      d.innerHTML=`<label>Also<select data-mcls>${allClasses().map(x=>`<option ${m.cls===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label><label>Levels in it<input data-mlv type="number" min="0" max="19" inputmode="numeric" value="${m.lv}"></label>`;
+      p.querySelector('#cmore').append(d); };
+    (ed&&ed.more||[]).forEach(moreRow);
+    p.querySelector('#cAddCls').addEventListener('click',()=>{ const used=[$('#cc').value].concat(Array.from(p.querySelectorAll('[data-mcls]'),x=>x.value)); moreRow({cls:allClasses().find(x=>!used.includes(x)),lv:1}); });
     p.querySelector('#cc').addEventListener('change',e=>{ $('#cfull').checked=defFull(e.target.value); });
     p.querySelector('#cf').addEventListener('submit',ev=>{
       ev.preventDefault();
-      const n=$('#cn').value.trim(), cls=$('#cc').value, lv=Math.max(1,Math.min(20,parseInt($('#cl').value,10)||1));
+      const n=$('#cn').value.trim(), cls=$('#cc').value, first=Math.max(1,Math.min(20,parseInt($('#cl').value,10)||1));
+      // other classes: 0 levels removes one, a repeated class is merged, the total stops at 20
+      const more=[]; let lv=first;
+      p.querySelectorAll('#cmore .two').forEach(d=>{ const mc=d.querySelector('[data-mcls]').value, l=Math.min(20-lv,Math.max(0,parseInt(d.querySelector('[data-mlv]').value,10)||0));
+        if(!l||mc===cls) return; const have=more.find(m=>m.cls===mc); if(have) have.lv+=l; else more.push({cls:mc,lv:l}); lv+=l; });
       if(!n){ const er=$('#cErr'); er.textContent='Give the character a name.'; er.hidden=false; $('#cn').focus(); return; }
       const ab=$('#ca').value||null, sc=Math.max(1,Math.min(30,parseInt($('#csc').value,10)||10)), bo=Math.max(-10,Math.min(10,parseInt($('#cb').value,10)||0));
-      const plv=$('#cpl').value.trim(), pl=plv===''?null:Math.max(0,Math.min(60,parseInt(plv,10)||0));
+      const plv=$('#cpl').value.trim();
+      let pl=plv===''?null:Math.max(0,Math.min(60,parseInt(plv,10)||0));
       const fu=$('#cfull').checked; let tgt;
-      if(ed){ Object.assign(ed,{name:n,cls,level:lv,abil:ab,score:sc,bonus:bo,prepLimit:pl,full:fu}); if(ed.sheet) ed.sheet.ab[ab||defAbil(cls)]=sc; tgt=ed; } else { tgt=Object.assign(newChar(n,cls,lv),{abil:ab,score:sc,bonus:bo,prepLimit:pl,full:fu}); S.chars.push(tgt); S.active=tgt.id; }
+      if(ed){
+        // a limit taken from one class's table no longer fits two
+        if(more.length&&pl!==null&&pl===libKnown(ed.cls,parts(ed)[0].lv)) pl=null;
+        // features of a removed class go with it
+        const keep=new Set([cls].concat(more.map(m=>m.cls)));
+        if(isMulti(ed)) parts(ed).filter(x=>!keep.has(x.cls)).forEach(x=>(S.lib.classes||[]).filter(y=>y.cls===x.cls).forEach(y=>{ if(ed.sheet) ed.sheet.ft=ed.sheet.ft.filter(f=>f.lib!==y.id); }));
+        Object.assign(ed,{name:n,cls,level:lv,more,abil:ab,score:sc,bonus:bo,prepLimit:pl,full:fu}); if(ed.sheet) ed.sheet.ab[ab||defAbil(cls)]=sc; tgt=ed; } else { tgt=Object.assign(newChar(n,cls,lv),{more,abil:ab,score:sc,bonus:bo,prepLimit:pl,full:fu}); S.chars.push(tgt); S.active=tgt.id; }
       const added=fu?fillList(tgt,false):0;
       save(); render(); closeSheet(); toast((ed?'Character saved':'Added '+n)+(added?' · '+added+' spells added to the spellbook':''));
     });
