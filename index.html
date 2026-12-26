@@ -1246,7 +1246,7 @@ function parseClassPdf(pages, docTitle){
       // a raised mark belongs to the word before it
       l.it.filter(mark).forEach(a=>{ const before=big.filter(b=>b.x<a.x).pop(); if(before){ const h=halves[side(before)]; h.splice(h.indexOf(before)+1,0,a); } });
       halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\b(?:ll)+\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Ilu|Nec|Tra|Trs)\b\.? /,'').replace(/^[—─] ?/,'');
-        if(t&&t.length<39&&!/^(School Spell ?)+$|^,|Guide to|Options|\.$/i.test(t)) // not a stray bit of the introduction
+        if(t&&t.length<39&&!/^(School Spell ?)+$|^,|Guide to|Options|Spell List|tag\.$/i.test(t)&&!(t.length>20&&t.endsWith('.'))) // not a stray bit of the introduction
           cells.push({t,k:wide?[l.page,l.y,l.col,i]:[l.page,l.col,i,l.y]}); });
     });
     cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
@@ -1341,7 +1341,7 @@ function parseClassPdf(pages, docTitle){
   const prep=caster==='none'?'none':/level \+ your \w+ modifier/i.test(flat)?'modlevel':/half your \w+ level/i.test(flat)?'modhalf':'none';
   if(table){
     table.cols.forEach(c=>{ const col=c.toLowerCase().replace(/s$/,'');
-      if(/style|known|spell|cantrip|talent|aspect/.test(col)) return; // how many you know, not uses to spend
+      if(/style|known|spell|cantrip|talent|aspect|tale/.test(col)) return; // how many you know, not uses to spend
       const t=traits.find(t=>!t.sub&&t.n.toLowerCase().replace(/s$/,'')===col)||(col==='exploit dice'||col==='exploit dic'?traits.find(t=>!t.sub&&/ exploits$/i.test(t.n)):null); if(!t) return;
       const max={}; table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[c]||'')) max[r.lvl]=+r.cells[c]; });
       if(Object.keys(max).length){ t.max=max; t.rest=/all (?:expended )?uses when you finish a short or long rest/i.test(t.x)?'sr':'lr'; } });
