@@ -1466,7 +1466,7 @@ function parseClassPdf(pages, docTitle){
   const isSubs=c=>c.kids.some(k=>k.kids.some(tagOf));
   const lists=[];
   if(!feat) after.concat(chapters.filter(c=>!after.includes(c))).forEach(c=>{
-    if(isSubs(c)||/spell list$/i.test(c.t)||c.kids.length<2) return;
+    if(isSubs(c)||/spell list$|expanded/i.test(c.t)||c.kids.length<2) return;
     const opts=optionsOf(c); if(opts.length) lists.push({key:listKey(c.t),label:c.t,opts,known:{},swap:false});
   });
   (feat?feat.kids:[]).forEach(f=>{
@@ -1482,7 +1482,9 @@ function parseClassPdf(pages, docTitle){
     if(table){
       // a column about how often something is used is not how many are known
       const named=text.split(/(?<=\.)\s+/).filter(v=>!/number of times|\buses?\b/i.test(v)).flatMap(v=>(v.match(/the [A-Z][A-Za-z ]+? column/g)||[]).map(m=>listKey(m.slice(4,-7))));
-      const col=table.cols.find(c=>named.includes(listKey(c)))||table.cols.find(c=>/ known$/i.test(c)&&listKey(f.t).includes(listKey(c.replace(/ known$/i,''))));
+      // the text can name a die column too (Rite Die), so take one that counts something, "… Known" first
+      const counts=c=>named.includes(listKey(c))&&table.rows.some(r=>/^\d+$/.test(r.cells[c]||''));
+      const col=table.cols.find(c=>/ known$/i.test(c)&&counts(c))||table.cols.find(counts)||table.cols.find(c=>/ known$/i.test(c)&&listKey(f.t).includes(listKey(c.replace(/ known$/i,''))));
       if(col) table.rows.forEach(r=>{ const v=r.cells[col]; if(/^\d+$/.test(v||'')) known[r.lvl]=+v; });
     }
     if(!Object.keys(known).length){
