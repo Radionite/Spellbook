@@ -1,5 +1,4 @@
-import json,os,sys
-from PIL import Image,ImageDraw
+import json,os,shutil,sys
 src=sys.argv[1]; out=sys.argv[2]
 os.makedirs(out,exist_ok=True)
 core=open(os.path.join(src,'core.html')).read()
@@ -20,16 +19,11 @@ for f in sorted(os.listdir(imgdir)):
 core=core.replace('/*LOREIMG*/{}',json.dumps(imgs))
 # artifact preview version: body content only
 open(os.path.join(src,'artifact.html'),'w').write(core)
-# icon: gold diamond on void, with a thin ring
-def icon(n,pad):
-  im=Image.new('RGB',(n,n),(11,10,13)); d=ImageDraw.Draw(im); c=n/2; r=n*(0.5-pad)
-  d.ellipse([c-r,c-r,c+r,c+r],outline=(201,164,90),width=max(2,n//64))
-  k=r*0.62; d.polygon([(c,c-k),(c+k*0.62,c),(c,c+k),(c-k*0.62,c)],fill=(201,164,90))
-  d.line([(c,c-k),(c,c+k)],fill=(11,10,13),width=max(2,n//90))
-  return im
-icon(192,0.12).save(os.path.join(out,'icon-192.png')); icon(512,0.12).save(os.path.join(out,'icon-512.png')); icon(180,0.1).save(os.path.join(out,'apple-touch-icon.png'))
+# icon: the Veil gate, pre-rendered from src/icon/icon.svg
+for f in ('icon-192.png','icon-512.png','apple-touch-icon.png'):
+  shutil.copyfile(os.path.join(src,'icon',f),os.path.join(out,f))
 man={"name":"Eidolon Vhar","short_name":"Eidolon Vhar","start_url":"./","scope":"./","display":"standalone","background_color":"#0b0a0d","theme_color":"#0b0a0d","orientation":"any",
- "icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+ "icons":[{"src":"icon-%d.png"%n,"sizes":"%dx%d"%(n,n),"type":"image/png","purpose":p} for n in (192,512) for p in ("any","maskable")]}
 json.dump(man,open(os.path.join(out,'manifest.webmanifest'),'w'),indent=1)
 head='''<!doctype html>
 <html lang="en"><head>
