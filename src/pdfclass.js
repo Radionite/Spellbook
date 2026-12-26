@@ -229,6 +229,60 @@ function parseClassPdf(pages, docTitle){
     keep(c);
   });
 
+  // option lists the class picks from over its levels (Knacks, Invocations, Exploits, Fighting Styles…)
+  const listKey=t=>t.toLowerCase().replace(/^(additional|advanced|alternate|new) /,'').replace(/meta magic/,'metamagic').replace(/s$/,'');
+  const ords=v=>(v.match(/\d+(?=st|nd|rd|th)/g)||[]).map(Number);
+  const option=(node,min,group)=>{
+    let n=0, req='';
+    const first=node.lines[0];
+    if(first&&/^Prerequisites?:/i.test(first.t)){
+      // the requirement is set in its own type, so it ends where the type changes
+      while(n<node.lines.length&&n<3&&node.lines[n].it[0].f===first.it[0].f) n++;
+      if(n===node.lines.length) n=1;
+      req=clean(node.lines.slice(0,n).map(l=>l.t).join(' ').replace(/^Prerequisites?:/i,''));
+    }
+    // Infusions print the item they go into right under the requirement
+    const item=(req.match(/\s*(Item:.*)$/)||[])[1]||''; req=req.slice(0,req.length-item.length).trim();
+    return {n:node.t,x:[item,full({lines:node.lines.slice(n),kids:node.kids})].filter(Boolean).join('\n\n'),req,min:min||0,group:group||''}; };
+  const optionsOf=c=>{ const out=[];
+    c.kids.forEach(k=>{ if(k.t===k.t.toUpperCase()) return;
+      // Exploits are grouped by degree, and each degree says from which level it can be learned
+      if(/degree/i.test(k.t)&&k.kids.length){ const min=ords(toText(k.lines).replace(/\d+\w\w-degree/gi,'')); k.kids.forEach(o=>out.push(option(o,min[0],k.t))); }
+      else out.push(option(k)); });
+    return out.filter(o=>o.x); };
+  const isSubs=c=>c.kids.some(k=>k.kids.some(tagOf));
+  const lists=[];
+  if(!feat) after.concat(chapters.filter(c=>!after.includes(c))).forEach(c=>{
+    if(isSubs(c)||/spell list$/i.test(c.t)||c.kids.length<2) return;
+    const opts=optionsOf(c); if(opts.length) lists.push({key:listKey(c.t),label:c.t,opts,known:{},swap:false});
+  });
+  (feat?feat.kids:[]).forEach(f=>{
+    if(f.loose) return;
+    const text=full(f).replace(/\*\*/g,'').replace(/\s+/g,' '), lvl=tableLevel(f.t)||textLevel(text)||1;
+    const chap=after.find(c=>listKey(c.t)===listKey(f.t)&&!isSubs(c));
+    let opts=null, intro='';
+    if(chap&&/of your choice|(?:learn|master|unlock|gain|know|bind|choose) (?:one|two|three)\b/i.test(text)){ opts=optionsOf(chap); intro=toText(chap.lines).replace(/\s+/g,' '); }
+    else if(!chap&&f.kids.length>1&&/(?:chosen|choose) from the (?:following )?options/i.test(toText(f.lines))) opts=f.kids.map(k=>option(k));
+    if(!opts||opts.length<2) return;
+    // how many are known at each level: a column of the class table, or the levels named in the text
+    let known={};
+    if(table){
+      // a column about how often something is used is not how many are known
+      const named=text.split(/(?<=\.)\s+/).filter(v=>!/number of times|\buses?\b/i.test(v)).flatMap(v=>(v.match(/the [A-Z][A-Za-z ]+? column/g)||[]).map(m=>listKey(m.slice(4,-7))));
+      const col=table.cols.find(c=>named.includes(listKey(c)))||table.cols.find(c=>/ known$/i.test(c)&&listKey(f.t).includes(listKey(c.replace(/ known$/i,''))));
+      if(col) table.rows.forEach(r=>{ const v=r.cells[col]; if(/^\d+$/.test(v||'')) known[r.lvl]=+v; });
+    }
+    if(!Object.keys(known).length){
+      let n={one:1,two:2,three:3}[((text.match(/(?:learn|master|unlock|gain|choose|bind|know) (one|two|three)\b/i)||[])[1]||'one').toLowerCase()];
+      known[lvl]=n;
+      const more=text.match(/(?:one additional|an additional)[^.]*?(?:reach|at) ([^.]*?) level/i);
+      if(more) ords(more[1]).forEach(l=>known[l]=++n);
+    }
+    const all=text+' '+intro;
+    const swap=/\breplace (?:one|a single|a|an|this)\b/i.test(all)&&!/cannot be (?:unlearned or )?replaced/i.test(all);
+    lists.push({key:listKey(f.t),label:chap?chap.t:f.t,opts,known,swap});
+  });
+
   // 6. spell list
   const spellNames=[];
   const start=lines.findIndex(l=>kind(l)===1&&/spell list$/i.test(l.t));
@@ -265,10 +319,10 @@ function parseClassPdf(pages, docTitle){
   if(!feat){
     const cls=clean(name.replace(/[:(\-–]?\s*\bexpanded\b\)?/i,''));
     if(!choices.length||!traits.length) return null;
-    return {id:'cl-'+cls.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-expanded',ext:true,n:cls+': Expanded',base:cls,var:cls+': Expanded',src:'PDF',cls,hd:8,caster:'none',abil:'',prep:'none',list:'',saves:[],skills:[],spellNames:[],known:{},choices,traits,ref,intro:''};
+    return {id:'cl-'+cls.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-expanded',ext:true,n:cls+': Expanded',base:cls,var:cls+': Expanded',src:'PDF',cls,hd:8,caster:'none',abil:'',prep:'none',list:'',saves:[],skills:[],spellNames:[],known:{},choices,traits,ref,lists,intro:''};
   }
   if(!traits.length) return null;
   const base=name.replace(/^(Alternate|Revised) /i,'');
-  return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,known,choices,traits,ref,intro:''};
+  return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,known,choices,traits,ref,lists,intro:''};
 }
 if(typeof module!=='undefined') module.exports={parseClassPdf,pdfItems};
