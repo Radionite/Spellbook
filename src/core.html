@@ -951,11 +951,35 @@ function openClassEntry(id){
   openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">${x.ext?'Expansion':'Class'}${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   ${x.intro?`<div class="desc">${md(x.intro)}</div>`:''}
   ${c?`<div class="f">${choices.map((k,i)=>`<label for="clOpt${i}">${esc(k.label)}<select id="clOpt${i}" data-clopt>${k.opts.map(o=>`<option ${picked.has(o)?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div>
-  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. After levelling up, tap this again.</p>`:''}
+  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. Level up on the sheet then adds new features by itself.</p>`:''}
   <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
   ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
     $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast((x.ext?x.n:x.cls)+' added: '+n+' features'); setTab('sheet'); });
   });
+}
+// uses a feature has at a given level
+function usesAt(t,lv){ let max=0; if(t.max) Object.keys(t.max).map(Number).sort((a,b)=>a-b).forEach(l=>{ if(l<=lv) max=t.max[l]; }); return max; }
+function classFeature(t,x,lv){ return {n:t.n,src:t.sub?'Subclass':'Class',lvl:t.lvl,max:usesAt(t,lv),used:0,rest:t.rest,x:t.x,lib:x.id,opt:t.opt}; }
+// the library classes this character's features came from
+function sheetClasses(c){
+  const ids=new Set(sheetOf(c).ft.filter(f=>f.lib&&f.lib.startsWith('cl-')).map(f=>f.lib));
+  return (S.lib.classes||[]).filter(x=>ids.has(x.id)).map(withExpansions);
+}
+// what reaching level nl adds for one class: choices still open, new features, and uses that go up
+function levelPlan(c,x,nl,picks){
+  const h=sheetOf(c), own=h.ft.filter(f=>f.lib===x.id);
+  // the level the features were last brought up to; anything above it is still missing
+  const done=h.ftLv||own.reduce((a,f)=>Math.max(a,f.lvl||1),1);
+  const had=new Set(own.map(f=>f.opt).filter(Boolean)), ask=[], fresh=new Set();
+  (x.choices||[]).forEach((k,i)=>{
+    if(k.opts.some(o=>had.has(o))||!x.traits.some(t=>k.opts.includes(t.opt)&&t.lvl<=nl)) return;
+    ask.push({i,k}); if(picks[i]) fresh.add(picks[i]);
+  });
+  const add=x.traits.filter(t=>t.lvl<=nl&&(fresh.has(t.opt)||(t.lvl>done&&(!t.opt||had.has(t.opt))))&&!own.some(f=>f.n===t.n&&(f.opt||'')===t.opt&&f.lvl===t.lvl));
+  const more=[];
+  x.traits.forEach(t=>{ if(!t.max) return; const was=usesAt(t,c.level), now=usesAt(t,nl); if(now===was) return;
+    const f=own.find(f=>f.n===t.n&&(f.opt||'')===t.opt); if(f) more.push({f,now}); });
+  return {x,ask,add,more};
 }
 function addClass(c,x,opts){
   const h=sheetOf(c);
@@ -972,8 +996,8 @@ function addClass(c,x,opts){
   const used={}; h.ft.forEach(f=>{ if(mine(f)) used[f.n]=f.used||0; });
   h.ft=h.ft.filter(f=>!mine(f));
   const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||opts.includes(t.opt)));
-  list.forEach(t=>{ let max=0; if(t.max) Object.keys(t.max).map(Number).sort((a,b)=>a-b).forEach(l=>{ if(l<=c.level) max=t.max[l]; });
-    h.ft.push({n:t.n,src:t.sub?'Subclass':'Class',lvl:t.lvl,max,used:Math.min(max,used[t.n]||0),rest:t.rest,x:t.x,lib:x.id,opt:t.opt}); });
+  list.forEach(t=>{ const f=classFeature(t,x,c.level); f.used=Math.min(f.max,used[t.n]||0); h.ft.push(f); });
+  if(!x.ext) h.ftLv=c.level;
   return list.length;
 }
 function openSpecies(id){
@@ -1154,16 +1178,36 @@ function openLevelUp(c){
   const nxt=Object.assign({},c,{level:nl});
   const before=topLevel(c), after=topLevel(nxt), pbB=prof(c.level), pbA=prof(nl);
   const row=(a,b)=>`<li><span class="t" style="font-size:16.5px">${a}</span><span>${b}</span></li>`;
+  const classes=sheetClasses(c);
+  // some uploaded classes give their prepared-spell numbers per level
+  const known=classes.map(x=>(x.known||{})[nl]).find(Boolean);
+  const prepB=prepLimit(c), prepA=known||(Number.isInteger(c.prepLimit)?c.prepLimit:autoPrep(nxt));
+  const lost=!classes.length&&h.ft.some(f=>f.lib&&f.lib.startsWith('cl-'));
   openSheet(`<div class="ph"><div><h2>Level ${nl}</h2><div class="sub">${esc(c.name)} · ${esc(c.cls)}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
   <form class="f" id="luf" novalidate>
     <label for="lu-hp">Hit points gained<input id="lu-hp" type="number" min="1" value="${avg}"></label>
     <p class="note" style="margin:0">The average is ${avg}: ${Math.floor(die/2)+1} for a d${die}, plus Constitution ${sgn(con)}. If you rolled, type your roll plus ${sgn(con)}.</p>
-    <ul class="rowlist">${row('Hit dice',c.level+' → '+nl)}${pbA>pbB?row('Proficiency bonus',sgn(pbB)+' → '+sgn(pbA)):''}${after>before?row('New spell level',ORD[after]+'-level slots'):''}${autoPrep(c)!==null&&!Number.isInteger(c.prepLimit)&&autoPrep(nxt)!==autoPrep(c)?row('Prepared spells',autoPrep(c)+' → '+autoPrep(nxt)):''}</ul>
-    <p class="note" style="margin:0">Spell slots update by themselves${wantsFull(c)?', and new class spells go into the spellbook':''}. Add any new features on the sheet afterwards.</p>
+    <ul class="rowlist">${row('Hit dice',c.level+' → '+nl)}${pbA>pbB?row('Proficiency bonus',sgn(pbB)+' → '+sgn(pbA)):''}${after>before?row('New spell level',ORD[after]+'-level slots'):''}${prepB!==null&&prepA!==prepB?row('Prepared spells',prepB+' → '+prepA):''}</ul>
+    <div id="lu-ft"></div>
+    <p class="note" style="margin:0">Spell slots update by themselves${wantsFull(c)?', and new class spells go into the spellbook':''}. ${classes.length?'':lost?'Upload the class PDF again in Rules to get new features added here.':'Add any new features on the sheet afterwards.'}</p>
     <div class="actions"><button class="btn solid" type="submit">Level up</button></div>
   </form>`, p=>{
+    const picks=classes.map(()=>({}));
+    const plans=()=>classes.map((x,n)=>levelPlan(c,x,nl,picks[n]));
+    const box=p.querySelector('#lu-ft');
+    const draw=()=>{ const all=plans(); if(!all.length) return;
+      const asks=all.flatMap((q,n)=>q.ask.map(({i,k})=>`<label for="lu-c${n}-${i}">Choose: ${esc(k.label)}<select id="lu-c${n}-${i}" data-pick="${n}:${i}"><option value="">Decide later</option>${k.opts.map(o=>`<option ${picks[n][i]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`)).join('');
+      const add=all.flatMap(q=>q.add), more=all.flatMap(q=>q.more);
+      box.innerHTML=`<div class="f">${asks}</div><h3 class="sec">New features</h3>${add.map(t=>`<details class="libsec"><summary><span class="tag">Lv ${t.lvl}</span>${esc(t.n)}</summary><div class="desc">${md(t.x)}</div></details>`).join('')||`<p class="note">${asks?'Make a choice above to see what it adds.':'No new features at this level.'}</p>`}${more.length?`<ul class="rowlist">${more.map(m=>row(esc(m.f.n)+' uses',m.f.max+' → '+m.now)).join('')}</ul>`:''}`;
+      box.querySelectorAll('[data-pick]').forEach(sel=>sel.addEventListener('change',()=>{ const [n,i]=sel.dataset.pick.split(':'); picks[n][i]=sel.value; draw(); box.querySelector('[data-pick="'+n+':'+i+'"]')?.focus(); }));
+    };
+    draw();
     p.querySelector('#luf').addEventListener('submit',ev=>{ ev.preventDefault(); const gain=Math.max(1,parseInt($('#lu-hp').value,10)||1);
-      c.level=nl; h.hp.max+=gain; h.hp.cur+=gain; save(); closeSheet(); render(); toast(c.name+' is now level '+nl+' · +'+gain+' HP'); });
+      let added=0;
+      plans().forEach(q=>{ q.more.forEach(m=>{ m.f.max=m.now; m.f.used=Math.min(m.now,m.f.used||0); }); q.add.forEach(t=>h.ft.push(classFeature(t,q.x,nl))); added+=q.add.length; });
+      if(classes.length) h.ftLv=nl;
+      if(known) c.prepLimit=known;
+      c.level=nl; h.hp.max+=gain; h.hp.cur+=gain; save(); closeSheet(); render(); toast(c.name+' is now level '+nl+' · +'+gain+' HP'+(added?' · '+added+' new feature'+(added>1?'s':''):'')); });
   });
 }
 
