@@ -1103,7 +1103,7 @@ function pdfItems(textItems, pageHeight){
   return out;
 }
 // "Additional Archetype" and "Warrior Archetype" are the same choice
-function sameChoice(a,b){ a=a.toLowerCase(); b=b.toLowerCase(); return a===b||a.endsWith(' '+b)||b.endsWith(' '+a); }
+function sameChoice(a,b){ a=a.toLowerCase(); b=b.toLowerCase(); return a===b||a.split(' ').pop()===b.split(' ').pop(); } // also "Sacred Oath" and "Breaking an Oath"
 function parseClassPdf(pages, docTitle){
   const ORDRE=/^(\d{1,2})(st|nd|rd|th)$/, clean=s=>s.replace(/\s+/g,' ').trim();
   const join=its=>{ let s='',e=null; for(const a of its){ if(e!==null&&a.x-e>Math.max(a.h,7)*0.17&&!s.endsWith(' ')&&!a.s.startsWith(' ')) s+=' '; s+=a.s; e=a.x+a.w; } return clean(s); };
@@ -1112,25 +1112,31 @@ function parseClassPdf(pages, docTitle){
   // 1. the level table spans the page, so take it out before splitting into columns
   let table=null; const skip=new Set();
   for(const p of pages){
-    const head=rows(p.items,4).find(l=>/^Level\b.*\bFeatures\b/.test(join(l.it)));
+    // the table can span the page or sit in one column of it
+    let head=null, part=p.items;
+    for(const half of [p.items,p.items.filter(a=>a.x<p.width/2-6),p.items.filter(a=>a.x>=p.width/2-6)]){
+      head=rows(half,4).find(l=>/^Level\b.*\bFeatures\b/.test(join(l.it))); if(head){ part=half; break; }
+    }
     if(!head) continue;
-    const firsts=p.items.filter(a=>ORDRE.test(a.s.trim())&&a.y>head.y&&a.x<head.it[0].x+20).sort((a,b)=>a.y-b.y);
+    const firsts=part.filter(a=>ORDRE.test(a.s.trim())&&a.y>head.y&&a.x<head.it[0].x+20&&a.x>head.it[0].x-20).sort((a,b)=>a.y-b.y);
     const lv=firsts.filter(a=>+a.s.match(/\d+/)[0]<=20); if(lv.length<10) continue;
-    const top=head.y-14, bottom=lv[lv.length-1].y+6;
-    const all=p.items.filter(a=>a.y>=top&&a.y<=bottom); all.forEach(a=>skip.add(a));
+    const top=head.y-14, bottom=lv[lv.length-1].y+10;
+    const all=part.filter(a=>a.y>=top&&a.y<=bottom); all.forEach(a=>skip.add(a));
     // header words, merged when they sit above each other ("Channel" / "Divinity")
     const cols=[];
-    all.filter(a=>a.y<lv[0].y-5&&a.s.trim()).sort((a,b)=>a.y-b.y).forEach(a=>{
+    all.filter(a=>a.y<head.y+2&&a.s.trim()).sort((a,b)=>a.y-b.y).forEach(a=>{
       const parts=[]; const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m;
       while((m=re.exec(a.s))) parts.push({s:m[0],c:a.x+step*(m.index+m[0].length/2)});
       parts.forEach(w=>{ const col=cols.find(k=>Math.abs(k.c-w.c)<9); if(col) col.t+=' '+w.s; else cols.push({t:w.s,c:w.c}); });
     });
     cols.sort((a,b)=>a.c-b.c);
-    const data=lv.map(f=>{ const cells={}; const words=[];
-      all.filter(a=>Math.abs(a.y-f.y)<5).sort((a,b)=>a.x-b.x).forEach(a=>{ const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m; while((m=re.exec(a.s))) words.push({s:m[0],c:a.x+step*(m.index+m[0].length/2),x:a.x+step*m.index,e:a.x+step*(m.index+m[0].length)}); });
+    const data=lv.map((f,n)=>{ const cells={}; const words=[];
+      // long feature lists wrap, so a row is everything closer to its level number than to the next
+      const lo=n?(lv[n-1].y+f.y)/2:head.y+2, hi=lv[n+1]?(f.y+lv[n+1].y)/2:bottom+1;
+      all.filter(a=>a.y>=lo&&a.y<hi).sort((a,b)=>Math.abs(a.y-b.y)<4?a.x-b.x:a.y-b.y).forEach(a=>{ const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m; while((m=re.exec(a.s))) words.push({s:m[0],c:a.x+step*(m.index+m[0].length/2),x:a.x+step*m.index,e:a.x+step*(m.index+m[0].length)}); });
       const fi=cols.findIndex(k=>/^Features$/i.test(k.t)); const pb=words.findIndex(w=>/^\+\d$/.test(w.s));
       const after=cols[fi+1]?cols[fi+1].c-14:1e4;
-      cells.features=words.slice(pb+1).filter(w=>w.c<after).map(w=>w.s).join(' ');
+      cells.features=words.slice(pb+1).filter(w=>w.c<after).map(w=>w.s).join(' ').replace(/─/g,'—');
       words.filter(w=>w.c>=after).forEach(w=>{ if(w.s==='─') w.s='—'; let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=cells[cols[best].t]?cells[cols[best].t]+' '+w.s:w.s; });
       return {lvl:+f.s.match(/\d+/)[0],cells};
     });
@@ -1212,7 +1218,7 @@ function parseClassPdf(pages, docTitle){
   const addChoice=(label,opts)=>{ label=label.replace(/^(additional|alternate|new) /i,'');
     const have=choices.find(k=>sameChoice(k.label,label)); if(have) have.opts=have.opts.concat(opts); else choices.push({label,opts}); };
   const after=feat?chapters.slice(chapters.indexOf(feat)+1):chapters;
-  const tableLevel=name=>{ if(!table) return 0; const r=table.rows.find(r=>r.cells.features.toLowerCase().includes(name.toLowerCase())); return r?r.lvl:0; };
+  const tableLevel=name=>{ if(!table) return 0; const plain=v=>v.toLowerCase().replace('score increase','score improvement'); const r=table.rows.find(r=>plain(r.cells.features).includes(plain(name))); return r?r.lvl:0; };
   const textLevel=s=>{ const m=s.match(/(\d{1,2})(?:st|nd|rd|th)[- ]level/i); return m?+m[1]:0; };
   const traits=[], ref=[], choices=[], options=[];
   const add=(n,lvl,x,opt,sub)=>{ if(!x) return; const t={n,lvl:lvl||1,x,opt:opt||'',sub:!!sub};
