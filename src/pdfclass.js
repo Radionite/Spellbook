@@ -13,6 +13,8 @@ function pdfItems(textItems, pageHeight){
   }
   return out;
 }
+// "Additional Archetype" and "Warrior Archetype" are the same choice
+function sameChoice(a,b){ a=a.toLowerCase(); b=b.toLowerCase(); return a===b||a.endsWith(' '+b)||b.endsWith(' '+a); }
 function parseClassPdf(pages, docTitle){
   const ORDRE=/^(\d{1,2})(st|nd|rd|th)$/, clean=s=>s.replace(/\s+/g,' ').trim();
   const join=its=>{ let s='',e=null; for(const a of its){ if(e!==null&&a.x-e>Math.max(a.h,7)*0.17&&!s.endsWith(' ')&&!a.s.startsWith(' ')) s+=' '; s+=a.s; e=a.x+a.w; } return clean(s); };
@@ -40,7 +42,7 @@ function parseClassPdf(pages, docTitle){
       const fi=cols.findIndex(k=>/^Features$/i.test(k.t)); const pb=words.findIndex(w=>/^\+\d$/.test(w.s));
       const after=cols[fi+1]?cols[fi+1].c-14:1e4;
       cells.features=words.slice(pb+1).filter(w=>w.c<after).map(w=>w.s).join(' ');
-      words.filter(w=>w.c>=after).forEach(w=>{ if(w.s==='─') w.s='—'; let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=w.s; });
+      words.filter(w=>w.c>=after).forEach(w=>{ if(w.s==='─') w.s='—'; let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=cells[cols[best].t]?cells[cols[best].t]+' '+w.s:w.s; });
       return {lvl:+f.s.match(/\d+/)[0],cells};
     });
     table={cols:cols.map(k=>k.t),rows:data}; break;
@@ -64,6 +66,7 @@ function parseClassPdf(pages, docTitle){
   const chapters=[]; let ch=null, sec=null, fe=null, prevKind=0;
   for(const l of lines){
     const k=kind(l);
+    if(k&&k<3&&sec&&l.t.length>3&&l.t===l.t.toUpperCase()){ (fe||sec).lines.push(Object.assign({},l,{h:11.7})); prevKind=0; continue; }
     if(k){
       const node={t:l.t,lines:[],kids:[]};
       const last=k===1?ch:k===2?sec:fe;
@@ -81,10 +84,10 @@ function parseClassPdf(pages, docTitle){
 
   // lines back to paragraphs, small tables and italic sub-titles
   const toText=ls=>{
-    const out=[]; let buf='', prev=null, tbl=null;
+    const out=[]; let buf='', prev=null, tbl=null, colName='Spells';
     const push=()=>{ if(buf) out.push(buf); buf=''; if(tbl){ out.push(tbl.join('\n')); tbl=null; } };
     ls.forEach(l=>{
-      let t=l.t.replace(/(\S) ?\bll\b/g,'$1 (LL)');
+      let t=l.t.replace(/(\S) ?\bll\b/g,'$1 (LL)').replace(/\b(ST) (R)\b|\b(DE) (X)\b|\b(CO) (N)\b|\b(IN) (T)\b|\b(WI) (S)\b|\b(CH) (A)\b/g,m=>m.replace(' ',''));
       if(l.h<7) return;
       if(/^\d+\w\w-level .* feature$/i.test(t)) return;
       if(l.h>=10.8&&l.h<12.2){ push(); out.push('**'+t+'**'); prev=null; return; } // box title
@@ -95,11 +98,11 @@ function parseClassPdf(pages, docTitle){
           const nums=m[2].split(' '), cells=nums.length>1&&nums.every(v=>/^(\d+(st|nd|rd|th)?|d\d+|\+\d+|[—─-])$/.test(v))?nums:[m[2]];
           if(!tbl){ if(buf){ out.push(buf); buf=''; }
             const hw=(out[out.length-1]||'').split(' '); let names=cells.length>1&&hw[0]==='Level'&&hw.length===cells.length+1?hw.slice(1):null;
-            if(names){ out.pop(); } else names=cells.length>1?cells.map(()=>' '):['Spells'];
+            if(names){ out.pop(); } else names=cells.length>1?cells.map(()=>' '):[colName];
             tbl=['| Level | '+names.join(' | ')+' |','|---|'+names.map(()=>'---|').join('')]; }
           tbl.push('| '+m[1]+' | '+cells.join(' | ')+' |'); }
         else if(!/level/i.test(t)){ if(tbl) push(); if(buf){ out.push(buf); buf=''; } out.push(t); }
-        else if(!/spells?\b/i.test(t)) out.push(t);
+        else { const head=t.match(/^(?:\w+ )?Level (\w+)$/i); if(head) colName=head[1]; else out.push(t); }
         prev=l; return;
       }
       if(tbl) push();
@@ -117,6 +120,8 @@ function parseClassPdf(pages, docTitle){
   const full=n=>[toText(n.lines)].concat(n.kids.map(k=>'**'+k.t+'**\n\n'+toText(k.lines))).filter(Boolean).join('\n\n');
 
   // 4. features
+  const addChoice=(label,opts)=>{ label=label.replace(/^(additional|alternate|new) /i,'');
+    const have=choices.find(k=>sameChoice(k.label,label)); if(have) have.opts=have.opts.concat(opts); else choices.push({label,opts}); };
   const after=feat?chapters.slice(chapters.indexOf(feat)+1):chapters;
   const tableLevel=name=>{ if(!table) return 0; const r=table.rows.find(r=>r.cells.features.toLowerCase().includes(name.toLowerCase())); return r?r.lvl:0; };
   const textLevel=s=>{ const m=s.match(/(\d{1,2})(?:st|nd|rd|th)[- ]level/i); return m?+m[1]:0; };
@@ -142,17 +147,21 @@ function parseClassPdf(pages, docTitle){
   after.forEach(c=>{
     const subs=c.kids.filter(s=>!s.loose&&s.kids.some(k=>k.lines.slice(0,2).some(l=>/-level .* feature$/i.test(l.t))));
     if(!subs.length) return;
-    choices.push({label:c.t.replace(/s$/,''),opts:subs.map(s=>s.t)});
-    subs.forEach(s=>s.kids.forEach(k=>{
-      const tag=k.lines.slice(0,2).map(l=>l.t).find(t=>/-level .* feature$/i.test(t));
-      add(k.t,textLevel(tag||''),toText(k.lines),s.t,true);
-    }));
+    addChoice(c.t.replace(/s$/,''),subs.map(s=>s.t));
+    subs.forEach(s=>{ let last=null;
+      s.kids.forEach(k=>{
+        const tag=k.lines.slice(0,2).map(l=>l.t).find(t=>/-level .* feature$/i.test(t));
+        // a heading without its own level line belongs to the feature above it
+        if(!tag&&last){ last.x+='\n\n**'+k.t+'**\n\n'+toText(k.lines); return; }
+        const n=traits.length; add(k.t,textLevel(tag||''),toText(k.lines),s.t,true); if(traits.length>n) last=traits[traits.length-1];
+      });
+    });
   });
 
   // other chapters (lists of options the class learns) are kept for reference
   after.forEach(c=>{
     if(!feat&&/expanded/i.test(c.t)) return; // the introduction
-    if(/spell list$/i.test(c.t)||choices.some(k=>k.label===c.t.replace(/s$/,''))) return;
+    if(/spell list$/i.test(c.t)||choices.some(k=>sameChoice(k.label,c.t.replace(/s$/,'').replace(/^(additional|alternate|new) /i,'')))) return;
     if(!feat&&!c.kids.length) return;
     const x=full(c); if(x) ref.push({n:c.t,x});
   });
@@ -187,7 +196,9 @@ function parseClassPdf(pages, docTitle){
   const caster=has('9th')?'full':has('5th')?'half':has('4th')?'third':table&&table.cols.some(c=>/slot level/i.test(c))?'pact':'none';
   const prep=caster==='none'?'none':/level \+ your \w+ modifier/i.test(flat)?'modlevel':/half your \w+ level/i.test(flat)?'modhalf':'none';
   if(table){
-    table.cols.forEach(c=>{ const t=traits.find(t=>t.n.toLowerCase()===c.toLowerCase()); if(!t) return;
+    table.cols.forEach(c=>{ const col=c.toLowerCase().replace(/s$/,'');
+      if(/style|known|spell|cantrip/.test(col)) return; // how many you know, not uses to spend
+      const t=traits.find(t=>!t.sub&&t.n.toLowerCase().replace(/s$/,'')===col)||(col==='exploit dice'||col==='exploit dic'?traits.find(t=>!t.sub&&/ exploits$/i.test(t.n)):null); if(!t) return;
       const max={}; table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[c]||'')) max[r.lvl]=+r.cells[c]; });
       if(Object.keys(max).length){ t.max=max; t.rest=/all (?:expended )?uses when you finish a short or long rest/i.test(t.x)?'sr':'lr'; } });
     const cols=table.cols.filter(c=>!/^(level|features)$/i.test(c));

@@ -858,7 +858,7 @@ function withExpansions(x){
   const same=(S.lib.classes||[]).filter(y=>y!==x&&y.ext&&y.cls.toLowerCase()===x.cls.toLowerCase());
   if(x.ext||!same.length) return x;
   const choices=(x.choices||[]).map(k=>({label:k.label,opts:k.opts.slice()}));
-  same.forEach(e=>(e.choices||[]).forEach(k=>{ const have=choices.find(h=>h.label.toLowerCase()===k.label.toLowerCase()); if(have) have.opts=Array.from(new Set(have.opts.concat(k.opts))); else choices.push(k); }));
+  same.forEach(e=>(e.choices||[]).forEach(k=>{ const have=choices.find(h=>sameChoice(h.label,k.label)); if(have) have.opts=Array.from(new Set(have.opts.concat(k.opts))); else choices.push(k); }));
   return Object.assign({},x,{choices,traits:x.traits.concat(...same.map(e=>e.traits)).sort((a,b)=>a.lvl-b.lvl),ref:x.ref.concat(...same.map(e=>e.ref))});
 }
 function openClassEntry(id){
