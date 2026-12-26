@@ -4,6 +4,7 @@ src=sys.argv[1]; out=sys.argv[2]
 os.makedirs(out,exist_ok=True)
 core=open(os.path.join(src,'core.html')).read()
 core=core.replace('/*PDFCLASS*/',open(os.path.join(src,'pdfclass.js')).read())
+core=core.replace('/*SHEETPDF*/',open(os.path.join(src,'sheetpdf.js')).read())
 data='[]'  # rules spells removed 2026-11-09; only Eidolon Vhar and homebrew spells ship
 core=core.replace('/*SPELLS*/[]',data)
 camp=open(os.path.join(src,'campaign.json')).read().replace('</','<\\/')
@@ -46,7 +47,7 @@ html=head+core.replace('<header class="top">','</head><body>\n<header class="top
 open(os.path.join(out,'index.html'),'w').write(html)
 sw='''// Offline cache for the Eidolon Vhar app. Bump VERSION after changing the app.
 const VERSION='ev-spellbook-'''+ver+'''';
-const CORE=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
+const CORE=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png','sheet.pdf','pdf-lib.min.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(VERSION).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSION).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{
