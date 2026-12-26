@@ -281,6 +281,7 @@ img.portrait.lg{width:96px;height:96px}
   ul.spells{grid-template-columns:repeat(3,minmax(0,1fr))}
   .chap{columns:3}
 }
+.imp{display:grid;gap:4px;margin:8px 0 12px}.imp label{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line,#333);font-family:var(--util)}.imp label span{flex:1}.imp input{width:20px;height:20px;accent-color:var(--gold)}
 </style>
 
 <header class="top"><div class="wrap">
@@ -358,7 +359,15 @@ function pact(lvl){ // Warlock Pact Magic: [count, slot level]
 /* ---------- storage ---------- */
 const KEY='ev-spellbook-v1';
 function load(){ try{ const t=localStorage.getItem(KEY); if(t) return JSON.parse(t);}catch(e){} return null; }
-function save(){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
+// The rules library can be several MB, more than localStorage holds, so it lives in IndexedDB.
+// S.libIdb marks that the IndexedDB copy is the current one; without it localStorage holds the library.
+let libInIdb=false;
+function save(){ try{ localStorage.setItem(KEY,JSON.stringify(libInIdb?Object.assign({},S,{lib:{},libIdb:1}):S)); return true; }catch(e){ return false; } }
+function libStore(mode,fn){ return new Promise((res,rej)=>{ const o=indexedDB.open('ev-library',1);
+  o.onupgradeneeded=()=>o.result.createObjectStore('kv'); o.onerror=()=>rej(o.error);
+  o.onsuccess=()=>{ const db=o.result, t=db.transaction('kv',mode), q=fn(t.objectStore('kv'));
+    t.oncomplete=()=>{ db.close(); res(q.result); }; t.onabort=t.onerror=()=>{ db.close(); rej(t.error); }; }; }); }
+async function saveLib(){ try{ await libStore('readwrite',st=>st.put(S.lib,'lib')); libInIdb=true; }catch(e){ libInIdb=false; } return save(); }
 const uid=()=>Math.random().toString(36).slice(2,10);
 const ABIL={int:'Intelligence',wis:'Wisdom',cha:'Charisma'};
 // Prepared spells and cantrips by level 1-20, from the SRD 5.2.1 class tables
@@ -402,6 +411,9 @@ function seed(){
 let S=load()||seed();
 S.ui=S.ui||{tab:'spells'};
 S.classes=S.classes||[]; S.lib=S.lib||{};
+libInIdb=!!S.libIdb; delete S.libIdb;
+// read the library, or move it out of localStorage for installs from before this version
+const libReady=libInIdb?libStore('readonly',st=>st.get('lib')).then(l=>{ S.lib=l||{}; }).catch(()=>{}):Object.keys(S.lib).length?saveLib():Promise.resolve();
 // Remove the old built-in example homebrew spell from earlier installs
 S.brew=S.brew.filter(b=>!(b.n==='Brill Anchor'&&/^\*Example homebrew spell/.test(b.x)));
 S.chars.forEach(c=>Object.keys(c.known).forEach(id=>{ if(!byId(id)){ delete c.known[id]; if(c.always) delete c.always[id]; } }));
@@ -592,7 +604,7 @@ function renderBrew(){
   <div class="actions"><button class="btn blood" type="button" id="brewDelAll">Delete all homebrew spells</button></div>
   <div id="brewDelConfirm"></div>`:''}
   <h3 class="sec">Import</h3>
-  <p class="lead">Paste homebrew, a rules library file (species and more) or a backup, or pick a file. Homebrew and library entries are added to yours. A backup replaces everything on this phone.</p>
+  <p class="lead">Paste homebrew, a rules library file or a backup, or pick a file. One file can hold spells, classes, species, backgrounds, feats and items. You see a summary before anything is added. A backup replaces everything on this phone.</p>
   <textarea class="io" id="ioText" aria-label="Paste homebrew or backup here" placeholder="Paste here"></textarea>
   <div class="actions"><button class="btn solid" type="button" id="doImport">Import pasted text</button><button class="btn quiet" type="button" id="ioPick">Pick a file</button><input id="ioFile" class="vh" type="file" accept=".json,application/json,text/plain" tabindex="-1" aria-hidden="true"></div>
   <p class="err" id="ioErr" hidden></p>
@@ -638,28 +650,73 @@ function doImport(text){
   let o; try{ o=JSON.parse(text); }catch(e){ err.textContent='That text is not a homebrew list or backup. Paste the whole thing, from the first { to the last }.'; err.hidden=false; return; }
   const valid=s=>s&&typeof s.n==='string'&&Number.isInteger(s.l)&&s.l>=0&&s.l<=9;
   if(o.type==='ev-backup'&&Array.isArray(o.chars)&&Array.isArray(o.brew)){
-    delete o.type; S=o; S.ui=S.ui||{tab:'brew'}; S.classes=S.classes||[]; S.lib=S.lib||{}; save(); render(); toast('Backup restored'); return;
+    delete o.type; delete o.libIdb; libReady.then(async()=>{ S=o; S.ui=S.ui||{tab:'brew'}; S.classes=S.classes||[]; S.lib=S.lib||{}; const ok=await saveLib(); $('#v-rules').dataset.built=''; render(); toast(ok?'Backup restored':'Restored, but this phone is out of storage space'); }); return;
   }
-  if(o&&o.type==='ev-library'){ const r=libImport(o); if(!r){ err.textContent='No species, feats or other entries found in that file.'; err.hidden=false; return; } $('#ioText').value=''; render(); toast(r); return; }
-  const arr=Array.isArray(o)?o:(o.spells||[]);
-  const good=arr.filter(valid);
-  let kAdded=0;
-  for(const k0 of (Array.isArray(o.classes)?o.classes:[])){
-    if(!k0||typeof k0.name!=='string'||!k0.name.trim()||CLASSES.includes(k0.name)) continue;
-    const k={id:'kc-'+uid(),name:k0.name.trim().slice(0,40),caster:CASTERS[k0.caster]?k0.caster:'none',abil:ABIL[k0.abil]?k0.abil:'int',prep:PREPRULES[k0.prep]?k0.prep:undefined,full:!!k0.full,spells:(k0.spells||[]).filter(x=>typeof x==='string')};
-    const ex=S.classes.find(x=>x.name.toLowerCase()===k.name.toLowerCase());
-    if(ex){ ex.caster=k.caster; ex.abil=k.abil; ex.prep=k.prep; ex.full=k.full; ex.spells=Array.from(new Set(ex.spells.concat(k.spells))); } else S.classes.push(k);
-    kAdded++;
+  if(!previewImport(o,()=>{ $('#ioText').value=''; })){ err.textContent='No spells, species, feats or other entries found in that text.'; err.hidden=false; }
+}
+
+/* ---------- one-file import: sort by type, show a summary, then save ---------- */
+const validSpell=s=>s&&typeof s.n==='string'&&s.n.trim()&&Number.isInteger(s.l)&&s.l>=0&&s.l<=9;
+// Split a file into the sections the app knows, and report what it does not.
+function readImport(o){
+  const parts=[], skipped=[];
+  if(!o||typeof o!=='object') return {parts,skipped};
+  if(Array.isArray(o)) o={spells:o};
+  const add=(key,label,list,all)=>{ if(list.length) parts.push({key,label,list}); if(all>list.length) skipped.push(label+': '+(all-list.length)+' without a '+(key==='spells'?'name or level':'name')); };
+  const arr=k=>Array.isArray(o[k])?o[k]:[];
+  add('spells','Spells',arr('spells').filter(validSpell),arr('spells').length);
+  // custom spell-list classes use "name"; rules library classes use "n"
+  const lists=arr('classes').filter(k=>k&&typeof k.name==='string'&&k.name.trim()&&!k.n&&!CLASSES.includes(k.name));
+  if(lists.length) parts.push({key:'lists',label:'Custom class spell lists',list:lists});
+  for(const [k,label] of LIBCATS){
+    const src=k==='classes'?arr(k).filter(x=>!(x&&x.name&&!x.n)):arr(k);
+    add(k,label,src.filter(x=>x&&typeof x.n==='string'&&x.n.trim()),src.length);
   }
-  if(!good.length&&kAdded){ save(); $('#ioText').value=''; render(); toast(kAdded+' classes imported'); return; }
-  if(!good.length){ err.textContent='No spells found in that text.'; err.hidden=false; return; }
-  let added=0,updated=0;
-  for(const s0 of good){
-    const s=normBrew(s0);
-    const i=S.brew.findIndex(b=>b.id===s.id||b.n.toLowerCase()===s.n.toLowerCase());
-    if(i>=0){ s.id=S.brew[i].id; S.brew[i]=s; updated++; } else { S.brew.push(s); added++; }
+  const known=['type','v','spells'].concat(LIBCATS.map(c=>c[0]));
+  Object.keys(o).filter(k=>!known.includes(k)).forEach(k=>skipped.push('“'+k+'”'+(Array.isArray(o[k])?' ('+o[k].length+')':'')+', a type the app does not know'));
+  return {parts,skipped};
+}
+function previewImport(o,done){
+  const {parts,skipped}=readImport(o); if(!parts.length) return false;
+  openSheet(`<div class="ph"><div><h2>Import</h2><div class="sub">Nothing is saved yet</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  <div class="imp">${parts.map((p,i)=>`<label><input type="checkbox" data-imp="${i}" checked><span>${esc(p.label)}</span><b>${p.list.length}</b></label>`).join('')}</div>
+  ${skipped.length?`<h3 class="sec">Left out</h3><ul class="note">${skipped.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+  <p class="note">Entries you already have under the same name are updated, not doubled.</p><p class="err" id="impErr" hidden></p>
+  <div class="actions"><button class="btn solid" type="button" id="impYes">Import</button></div>`,p=>{
+    p.querySelector('#impYes').addEventListener('click',async e=>{
+      const pick=parts.filter((_,i)=>p.querySelector(`[data-imp="${i}"]`).checked), er=p.querySelector('#impErr');
+      if(!pick.length){ er.textContent='Tick at least one type.'; er.hidden=false; return; }
+      e.target.disabled=true; await libReady;
+      const msg=applyImport(pick), ok=await saveLib();
+      $('#v-rules').dataset.built=''; autoFill(); render();
+      if(!ok){ er.textContent='This phone is out of storage space, so the import will be lost when you close the app. Untick some types, or remove a portrait or old entries, and import again.'; er.hidden=false; e.target.disabled=false; return; }
+      done&&done(); closeSheet(); toast(msg);
+    });
+  });
+  return true;
+}
+function applyImport(parts){
+  const msg=[], lib={};
+  for(const {key,list} of parts){
+    if(key==='spells'){
+      const byName=new Map(S.brew.map((b,i)=>[b.n.toLowerCase(),i])), byKey=new Map(S.brew.map((b,i)=>[b.id,i]));
+      let added=0,updated=0;
+      for(const s0 of list){
+        const s=normBrew(s0), i=byKey.has(s.id)?byKey.get(s.id):byName.get(s.n.toLowerCase());
+        if(i!=null){ s.id=S.brew[i].id; S.brew[i]=s; updated++; } else { byName.set(s.n.toLowerCase(),S.brew.length); byKey.set(s.id,S.brew.length); S.brew.push(s); added++; }
+      }
+      msg.push(`${added} spells added`+(updated?`, ${updated} updated`:''));
+    } else if(key==='lists'){
+      for(const k0 of list){
+        const k={id:'kc-'+uid(),name:k0.name.trim().slice(0,40),caster:CASTERS[k0.caster]?k0.caster:'none',abil:ABIL[k0.abil]?k0.abil:'int',prep:PREPRULES[k0.prep]?k0.prep:undefined,full:!!k0.full,spells:(k0.spells||[]).filter(x=>typeof x==='string')};
+        const ex=S.classes.find(x=>x.name.toLowerCase()===k.name.toLowerCase());
+        if(ex){ ex.caster=k.caster; ex.abil=k.abil; ex.prep=k.prep; ex.full=k.full; ex.spells=Array.from(new Set(ex.spells.concat(k.spells))); } else S.classes.push(k);
+      }
+      msg.push(list.length+' class lists');
+    } else lib[key]=list;
   }
-  save(); $('#ioText').value=''; render(); toast(`${added} added, ${updated} updated`+(kAdded?`, ${kAdded} classes`:''));
+  const r=libImport(lib); if(r) msg.push(r);
+  return msg.join(', ');
 }
 function normBrew(s){
   return {id:String(s.id||'').startsWith('hb-')?String(s.id):'hb-'+uid(),n:String(s.n).slice(0,80),l:s.l,s:SCHOOLS.includes(s.s)?s.s:'Evocation',c:(s.c||[]).filter(x=>CLASSES.includes(x)),t:String(s.t||'Action'),r:String(s.r||'Self'),k:String(s.k||''),m:String(s.m||''),d:String(s.d||'Instantaneous'),co:!!s.co,ri:!!s.ri,x:String(s.x||''),hb:true};
@@ -753,23 +810,27 @@ function renderSheet(){
   $('#shLong').addEventListener('click',()=>{longRest(c);S2();toast('Long rest: HP, hit dice, slots and features restored');});
 }
 
-/* ---------- rules library (species now; feats, backgrounds, features plug in as more categories) ---------- */
-const LIBCATS=[['classes','Classes'],['species','Species']];
+/* ---------- rules library ---------- */
+const LIBCATS=[['classes','Classes'],['species','Species'],['backgrounds','Backgrounds'],['feats','Feats'],['items','Items'],['other','Other']];
+const ONE={classes:'class',species:'species',backgrounds:'background',feats:'feat',items:'item',other:'entry'};
+const WORD={classes:'classes',species:'species',backgrounds:'backgrounds',feats:'feats',items:'items',other:'entries'};
 const RF={cat:'species',q:'',src:''};
 function libImport(o){
   let tot=[],n=0;
-  for(const [k,label] of LIBCATS){
+  for(const [k] of LIBCATS){
     const arr=Array.isArray(o[k])?o[k].filter(x=>x&&typeof x.n==='string'&&x.n.trim()):[]; if(!arr.length) continue;
-    const cur=S.lib[k]=S.lib[k]||[]; let add=0,upd=0;
+    const cur=S.lib[k]=S.lib[k]||[], byKey=new Map(cur.map((y,i)=>[y.id,i])), byName=new Map(cur.map((y,i)=>[y.n.toLowerCase()+'|'+y.src,i])); let add=0,upd=0;
     for(const x of arr){
-      const e={id:String(x.id||k.slice(0,2)+'-'+uid()).slice(0,80),n:x.n.trim().slice(0,80),base:String(x.base||x.n).slice(0,60),var:String(x.var||'').slice(0,60),src:String(x.src||'').slice(0,20),size:String(x.size||'').slice(0,40),speed:String(x.speed||'').slice(0,120),ab:String(x.ab||'').slice(0,300),intro:String(x.intro||''),traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>({n:t.n.slice(0,80),x:String(t.x||'')}))};
+      const name=x.n.trim().slice(0,80), src=String(x.src||'').slice(0,20);
+      const e={id:String(x.id||k.slice(0,2)+'-'+uid()).slice(0,80),n:name,base:String(x.base||x.n).slice(0,60),var:String(x.var||'').slice(0,60),src,size:String(x.size||'').slice(0,40),speed:String(x.speed||'').slice(0,120),ab:String(x.ab||'').slice(0,300),intro:String(x.intro||x.x||''),traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>({n:t.n.slice(0,80),x:String(t.x||'')}))};
       if(k==='classes') Object.assign(e,classEntry(x));
-      const i=cur.findIndex(y=>y.id===e.id); if(i>=0){ cur[i]=e; upd++; } else { cur.push(e); add++; }
+      else if(k!=='species') Object.assign(e,{meta:String(x.meta||'').slice(0,120),base:String(x.base||name[0].toUpperCase()).slice(0,60)});
+      const i=byKey.has(e.id)?byKey.get(e.id):byName.get(name.toLowerCase()+'|'+src);
+      if(i!=null){ e.id=cur[i].id; cur[i]=e; upd++; } else { byKey.set(e.id,cur.length); byName.set(name.toLowerCase()+'|'+src,cur.length); cur.push(e); add++; }
     }
-    tot.push(`${add} ${add===1&&k==='classes'?'class':label.toLowerCase()} added`+(upd?`, ${upd} updated`:'')); n+=add+upd;
+    tot.push(`${add} ${add===1?ONE[k]:WORD[k]} added`+(upd?`, ${upd} updated`:'')); n+=add+upd;
   }
-  if(!n) return '';
-  save(); return tot.join(', ');
+  return n?tot.join(', '):'';
 }
 function libCount(){ return LIBCATS.reduce((a,[k])=>a+(S.lib[k]||[]).length,0); }
 /*PDFCLASS*/
@@ -797,13 +858,13 @@ function classEntry(x){
 function renderRules(){
   const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>(S.lib[k]||[]).length);
   if(!cats.length){
-    el.innerHTML=`<h3 class="sec" style="margin-top:4px">Rules library</h3><p class="lead">Classes, species and later feats and backgrounds live here. They are not built into the app. Load them from a library file, the same way you load spells. Entries stay on this phone and are included in your backup.</p>
+    el.innerHTML=`<h3 class="sec" style="margin-top:4px">Rules library</h3><p class="lead">Classes, species, backgrounds, feats, items and more live here. They are not built into the app. Load them from a library file. One file can hold all of them, spells too. Entries stay on this phone and are included in your backup.</p>
     ${pdfUpload('solid')}
     <div class="actions"><button class="btn quiet" type="button" id="rlPick">Pick a library file</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>`;
     el.dataset.built=''; bindRlFile(el); return;
   }
   if(!cats.some(([k])=>k===RF.cat)) RF.cat=cats[0][0];
-  const word=RF.cat==='classes'?'classes':'species', key=cats.map(c=>c[0]).join()+'/'+RF.cat;
+  const word=WORD[RF.cat], key=cats.map(c=>c[0]).join()+'/'+RF.cat;
   if(el.dataset.built!==key){
     el.innerHTML=`${cats.length>1?`<div class="castrow" style="margin:4px 0 10px">${cats.map(([k,l])=>`<button class="chip" type="button" data-cat="${k}" aria-pressed="${k===RF.cat}">${l}</button>`).join('')}</div>`:''}
     <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="rq" type="search" value="${esc(RF.q)}" placeholder="Search ${word} and features" autocomplete="off" aria-label="Search the rules library"></div>
@@ -816,7 +877,7 @@ function renderRules(){
     el.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{ RF.cat=b.dataset.cat; RF.q=''; RF.src=''; renderRules(); }));
     $('#rq').addEventListener('input',e=>{RF.q=e.target.value;listRules();});
     $('#rsrc').addEventListener('change',e=>{RF.src=e.target.value;listRules();});
-    $('#rlDel').addEventListener('click',()=>{ const b=$('#rlDelBox'); b.innerHTML='<p class="err">Remove all '+word+' from the library? Features already on characters stay. You can import the file again later.</p><div class="actions"><button class="btn quiet" type="button" id="rdNo">Keep them</button><button class="btn blood" type="button" id="rdYes">Remove all</button></div>'; $('#rdNo').addEventListener('click',()=>b.innerHTML=''); $('#rdYes').addEventListener('click',()=>{ S.lib[RF.cat]=[]; save(); el.dataset.built=''; render(); toast('Removed'); }); });
+    $('#rlDel').addEventListener('click',()=>{ const b=$('#rlDelBox'); b.innerHTML='<p class="err">Remove all '+word+' from the library? Features already on characters stay. You can import the file again later.</p><div class="actions"><button class="btn quiet" type="button" id="rdNo">Keep them</button><button class="btn blood" type="button" id="rdYes">Remove all</button></div>'; $('#rdNo').addEventListener('click',()=>b.innerHTML=''); $('#rdYes').addEventListener('click',()=>{ S.lib[RF.cat]=[]; saveLib(); el.dataset.built=''; render(); toast('Removed'); }); });
     bindRlFile(el);
   }
   const srcs=Array.from(new Set((S.lib[RF.cat]||[]).map(x=>x.src).filter(Boolean))).sort();
@@ -835,23 +896,22 @@ function bindRlFile(el){
     catch(x){ console.error(x); why='That PDF could not be read. Connect to the internet once for the first upload, then try again.'; }
     btn.disabled=false; btn.textContent='Upload a class PDF';
     if(!entry){ const er=$('#pdfErr'); er.textContent=why; er.hidden=false; return; }
-    libImport({type:'ev-library',classes:[entry]}); RF.cat='classes'; RF.q=''; RF.src=''; el.dataset.built=''; render(); openClassEntry(entry.id); });
+    await libReady; libImport({classes:[entry]}); if(!await saveLib()) toast('Out of storage space: this class will not be kept'); RF.cat='classes'; RF.q=''; RF.src=''; el.dataset.built=''; render(); openClassEntry(entry.id); });
   $('#rlPick').addEventListener('click',()=>{ const i=$('#rlFile'); i.value=''; i.click(); });
   $('#rlFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{
     const er=$('#rlErr'); er.hidden=true; let o; try{ o=JSON.parse(String(r.result)); }catch(x){ er.textContent='That file is not a library file.'; er.hidden=false; return; }
-    const m=o&&o.type==='ev-library'?libImport(o):''; if(!m){ er.textContent='No classes, species or other entries found in that file.'; er.hidden=false; return; }
-    el.dataset.built=''; render(); toast(m); }; r.readAsText(f); });
+    if(!previewImport(o)){ er.textContent='No spells, classes, species or other entries found in that file.'; er.hidden=false; } }; r.readAsText(f); });
 }
 function listRules(){
   const q=RF.q.trim().toLowerCase(), box=$('#rlist'); if(!box) return;
   const isC=RF.cat==='classes';
-  let list=(S.lib[RF.cat]||[]).filter(x=>(!RF.src||x.src===RF.src)&&(!q||x.n.toLowerCase().includes(q)||x.traits.concat(x.ref||[]).some(t=>t.n.toLowerCase().includes(q)||t.x.toLowerCase().includes(q))));
-  $('#rcnt').textContent=list.length+' '+(isC?(list.length===1?'class':'classes'):'species')+(q?' match':'');
+  let list=(S.lib[RF.cat]||[]).filter(x=>(!RF.src||x.src===RF.src)&&(!q||x.n.toLowerCase().includes(q)||(x.intro||'').toLowerCase().includes(q)||x.traits.concat(x.ref||[]).some(t=>t.n.toLowerCase().includes(q)||t.x.toLowerCase().includes(q))));
+  $('#rcnt').textContent=list.length+' '+(list.length===1?ONE[RF.cat]:WORD[RF.cat])+(q?' match':'');
   if(!list.length){ box.innerHTML='<div class="empty"><b>Nothing found</b>Try fewer letters or clear the source filter.</div>'; return; }
   const groups={}; list.forEach(x=>(groups[x.base]=groups[x.base]||[]).push(x));
   box.innerHTML=Object.keys(groups).sort().map(b=>{ const g=groups[b].sort((a,c)=>a.n.localeCompare(c.n));
-    return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?(x.ext?'Expansion':CASTERS[x.caster]):[x.size,x.speed].filter(Boolean).join(' · '))}</span></button></li>`).join('')}</ul>`; }).join('');
-  box.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>isC?openClassEntry(b.dataset.sp):openSpecies(b.dataset.sp)));
+    return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?(x.ext?'Expansion':CASTERS[x.caster]):RF.cat==='species'?[x.size,x.speed].filter(Boolean).join(' · '):x.meta||'')}</span></button></li>`).join('')}</ul>`; }).join('');
+  box.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>isC?openClassEntry(b.dataset.sp):RF.cat==='species'?openSpecies(b.dataset.sp):openEntry(RF.cat,b.dataset.sp)));
 }
 // a class together with every expansion uploaded for it
 function withExpansions(x){
@@ -909,6 +969,24 @@ function openSpecies(id){
     });
   });
 }
+// backgrounds, feats, items and anything else
+function openEntry(cat,id){
+  const x=(S.lib[cat]||[]).find(y=>y.id===id); if(!x) return; const c=me(), title=ONE[cat][0].toUpperCase()+ONE[cat].slice(1);
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">${[title,x.meta,x.src].filter(Boolean).map(esc).join(' · ')}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  ${c&&cat!=='other'?`<div class="actions"><button class="btn solid" type="button" id="enAdd">Add to ${esc(c.name)}'s sheet</button></div>`:''}
+  <div class="desc">${x.intro?md(x.intro):''}${x.traits.map(t=>`<h3 class="sec" style="font-size:18px;margin-top:16px">${esc(t.n)}</h3>${md(t.x)}`).join('')}</div>`,p=>{
+    p.querySelector('#enAdd')?.addEventListener('click',()=>{
+      const h=sheetOf(c), text=[x.intro].concat(x.traits.map(t=>t.n+': '+t.x)).filter(Boolean).join('\n\n');
+      if(cat==='items') h.notes.equip=(h.notes.equip?h.notes.equip.replace(/\n*$/,'\n'):'')+x.n;
+      else {
+        if(cat==='backgrounds'){ h.bg=x.n; h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('ba-'))); }
+        else h.ft=h.ft.filter(f=>f.lib!==x.id);
+        h.ft.push({n:x.n,src:cat==='feats'?'Feat':'Background',lvl:1,max:0,used:0,rest:'',x:text,lib:cat==='backgrounds'?'ba-'+x.id:x.id});
+      }
+      save(); closeSheet(); toast(x.n+' added to '+(cat==='items'?'equipment':'the sheet')); setTab('sheet');
+    });
+  });
+}
 function openItem(kind,idx){
   const c=me(), h=sheetOf(c), list=kind==='wpn'?h.wpn:h.ft, isNew=idx==='new', it=isNew?(kind==='wpn'?{n:'',atk:'',dmg:'',notes:''}:{n:'',src:'Class',lvl:c.level,max:0,used:0,rest:'',x:''}):list[+idx];
   const body=kind==='wpn'?`
@@ -916,7 +994,7 @@ function openItem(kind,idx){
     <div class="two"><label for="i-atk">Attack bonus or DC<input id="i-atk" type="text" value="${esc(it.atk)}" placeholder="+5"></label><label for="i-dmg">Damage and type<input id="i-dmg" type="text" value="${esc(it.dmg)}" placeholder="1d8+3 Slashing"></label></div>
     <label for="i-notes">Notes<input id="i-notes" type="text" value="${esc(it.notes)}" placeholder="Versatile (1d10), Sap"></label>`:`
     <label for="i-n">Name<input id="i-n" type="text" value="${esc(it.n)}" placeholder="Channel Divinity"></label>
-    <div class="two"><label for="i-src">From<select id="i-src">${['Class','Subclass','Species','Feat'].map(x=>`<option ${x===it.src?'selected':''}>${x}</option>`).join('')}</select></label><label for="i-lvl">Level<input id="i-lvl" type="number" min="1" max="20" value="${it.lvl||''}"></label></div>
+    <div class="two"><label for="i-src">From<select id="i-src">${['Class','Subclass','Species','Background','Feat'].map(x=>`<option ${x===it.src?'selected':''}>${x}</option>`).join('')}</select></label><label for="i-lvl">Level<input id="i-lvl" type="number" min="1" max="20" value="${it.lvl||''}"></label></div>
     <div class="two"><label for="i-max">Uses (0 = no limit)<input id="i-max" type="number" min="0" max="20" value="${it.max||0}"></label><label for="i-rest">Refills on<select id="i-rest"><option value="" ${!it.rest?'selected':''}>Nothing</option><option value="sr" ${it.rest==='sr'?'selected':''}>Short or Long rest</option><option value="lr" ${it.rest==='lr'?'selected':''}>Long rest</option></select></label></div>
     <label for="i-x">What it does<textarea id="i-x">${esc(it.x)}</textarea></label>`;
   openSheet(`<div class="ph"><div><h2>${isNew?'Add':'Edit'} ${kind==='wpn'?'weapon':'feature'}</h2><div class="sub">${esc(c.name)}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
