@@ -197,6 +197,7 @@ function parseClassPdf(pages, docTitle){
   const tagOf=k=>k.lines.slice(0,2).map(l=>l.t).find(t=>LEVELTAG.test(t));
   const isList=x=>/\b(beasts|spell list|spells)$/i.test(x.t); // lists belonging to the subclass above them
   const keep=x=>{ const list=/spell list$/i.test(x.t)&&!x.kids.length&&spellList(x.lines); const t=list?list.text:full(x); if(t) ref.push({n:x.t,x:t}); };
+  const subSections=[]; // other sections of a subclass chapter, with the subclass they follow
   after.forEach(c=>{
     const subs=c.kids.filter(s=>!s.loose&&!isList(s)&&s.kids.some(tagOf));
     if(!subs.length) return;
@@ -205,6 +206,7 @@ function parseClassPdf(pages, docTitle){
     c.kids.forEach(s=>{
       if(subs.includes(s)){ owner=s.t; last=null; }
       else{
+        if(owner) subSections.push({owner,s});
         // other sections (mutagens, recipes, spell lists) are kept to read
         const own=Object.assign({},s,{kids:s.kids.filter(k=>!tagOf(k))});
         if(!s.loose&&(own.lines.length||own.kids.length)) keep(own);
@@ -283,6 +285,50 @@ function parseClassPdf(pages, docTitle){
     const all=text+' '+intro;
     const swap=/\breplace (?:one|a single|a|an|this)\b/i.test(all)&&!/cannot be (?:unlearned or )?replaced/i.test(all);
     lists.push({key:listKey(f.t),label:chap?chap.t:f.t,opts,known,swap});
+  });
+
+  // lists that belong to a subclass (Runes, Enchanted Shots, Mutagens, Recipes…)
+  const flatText=t=>t.x.replace(/\*\*/g,'').replace(/\s+/g,' ');
+  const NUM={one:1,two:2,three:3,a:1,an:1,'a single':1};
+  // options are either headings of their own or boxed titles inside the section
+  const boxes=sec=>{ const out=[]; let cur=null;
+    sec.lines.forEach(l=>{ if(l.h>=10.8&&l.h<12.2){ cur={t:l.t,lines:[],kids:[]}; out.push(cur); } else if(cur) cur.lines.push(l); });
+    return out.filter(n=>n.lines.length&&!/[?&]|\bMore\b/.test(n.t)).map(n=>option(n)).filter(o=>o.x); };
+  subSections.forEach(({owner,s:sec})=>{
+    if(/spell/i.test(sec.t)) return;
+    let word=sec.t.split(' ').pop().toLowerCase().replace(/s$/,'');
+    const mine=traits.filter(t=>t.opt===owner).sort((a,b)=>a.lvl-b.lvl);
+    // the list can go by another name than the things on it (Mutations lists Mutagens)
+    if(word==='mutation'&&mine.some(t=>/mutagen/i.test(t.x))) word='mutagen';
+    const rx=new RegExp('\\b(?:learn|know|gains?|choose|unlock|inoculate|modify)\\b[^.]{0,60}?\\b(one|two|three|a single|a|an)\\b[^.]{0,30}?\\b'+word+'s?\\b','i');
+    const first=mine.find(t=>rx.test(flatText(t))); if(!first) return;
+    // a number worked out each time (Bestial Traits) is not something you keep
+    if(new RegExp('gains a number of [^.]{0,20}?'+word,'i').test(flatText(first))) return;
+    const opts=sec.kids.length>1?optionsOf(sec):boxes(sec); if(opts.length<2) return;
+    let n=NUM[flatText(first).match(rx)[1].toLowerCase()]; const known={[first.lvl]:n};
+    const text=mine.map(flatText).join(' ');
+    const more=new RegExp('\\b(one|an|two) (?:additional|more) (?:\\w+ ){0,2}?'+word+'[^.]*?(?:reach|at) ([^.]*?) level(?:,? and again at ([^.]*?) level)?','i'), m=text.match(more);
+    if(m) ords(m[2]+' '+(m[3]||'')).forEach(l=>{ if(l>first.lvl) known[l]=n+=m[1].toLowerCase()==='two'?2:1; });
+    // or the totals are spelled out: "at 5th level (3), 10th level (4)", or a later feature says two
+    for(const q of text.matchAll(/(\d+)\w\w level \((\d+)\)/g)) if(+q[1]>first.lvl) known[+q[1]]=n=+q[2];
+    mine.filter(t=>t.lvl>first.lvl&&n<2&&new RegExp('\\btwo '+word+'s of your choice','i').test(flatText(t))).forEach(t=>known[t.lvl]=n=2);
+    const swap=new RegExp('\\breplace (?:one|a|an|this)\\b[^.]{0,30}?\\b'+word,'i').test(text);
+    lists.push({key:'sub '+word+' '+owner.toLowerCase(),label:sec.t,sub:owner,opts,known,swap});
+  });
+  // features that hand out extra picks from a list
+  traits.filter(t=>t.sub).forEach(t=>{
+    const x=flatText(t), grant=[];
+    const from=(x.match(/(?:from the Alternate|from those available to the(?: Alternate)?|available to the(?: Alternate)?) (Fighter|Barbarian|Rogue|Warlord)\b/)||[])[1]||'';
+    if(/(?:learns?|gains?) (?:one|an additional|one additional|one of the following)(?: of the)? (?:additional )?Fighting Styles?\b/i.test(x)){
+      const only=(x.match(/Fighting Styles? of your choice: ([^.]+)/i)||[])[1];
+      grant.push({key:'fighting style',n:1,from,only:only?only.split(/,\s*(?:or )?|\s+or /).map(v=>v.trim()).filter(Boolean):[]}); }
+    const ex=x.match(/\blearns? (one|two|an|one additional|two additional) (?:additional )?(1st-degree )?(?:(Martial|Savage|Devious|Tactical) )?Exploits?\b(?![^.]*any class)/i);
+    if(ex) grant.push({key:((ex[3]||'')+' exploit').trim().toLowerCase(),n:/two/i.test(ex[1])?2:1,first:!!ex[2],from});
+    // "you learn X. If you already know it/X, learn another"
+    const known=x.match(/If you already (?:know|unlocked|have|knew) (?:the )?([A-Z][A-Za-z']+(?: (?:of )?[A-Z][A-Za-z']*)*|it),? [^.]{0,20}?(?:learn|unlock|gain) (?:another|a different|one other)(?: (Knack|Eldritch Invocation|Invocation|Metamagic|Chord|Unsealed Aspect|Aspect|Primal Surge))?/);
+    if(known&&!ex){ const fixed=known[1]==='it'?'':known[1].replace(/ (?:Knack|Invocation|Metamagic|Aspect)$/,''), kind=(known[2]||'').toLowerCase();
+      if(fixed||kind) grant.push({key:kind,n:1,fixed}); }
+    if(grant.length) t.grant=grant;
   });
 
   // 6. spell list
