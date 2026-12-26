@@ -47,11 +47,12 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 
 main{padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 24px)}
 section.view{padding-block:14px 8px}
+.libsec{border-bottom:1px solid var(--line);padding:8px 0}.libsec summary{cursor:pointer;font-family:var(--util);color:var(--gold-hi);padding:4px 0}.libsec summary .tag{margin:0 8px 0 0}.libsec table{width:100%;border-collapse:collapse;font-size:12.5px;display:block;overflow-x:auto}.libsec td:nth-child(5){white-space:nowrap}.libsec td,.libsec th{border-bottom:1px solid var(--line);padding:3px 5px;text-align:left}
 
 /* bottom nav */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--vellum);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
-nav.tabs .in{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr)}
-nav.tabs button{min-width:0;height:var(--nav-h);background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-family:var(--util);font-size:11px;letter-spacing:.03em}
+nav.tabs .in{max-width:44rem;margin:0 auto;display:grid;grid-template-columns:repeat(7,1fr)}
+nav.tabs button{min-width:0;height:var(--nav-h);background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--muted);font-family:var(--util);font-size:10.5px;letter-spacing:.01em}
 nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.5}
 nav.tabs button[aria-selected="true"]{color:var(--gold-hi)}
 nav.tabs button[aria-selected="true"] svg{filter:drop-shadow(0 0 6px rgba(224,189,120,.45))}
@@ -289,6 +290,7 @@ img.portrait.lg{width:96px;height:96px}
   ul.spells{grid-template-columns:repeat(3,minmax(0,1fr))}
   .chap{columns:3}
 }
+.imp{display:grid;gap:4px;margin:8px 0 12px}.imp label{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line,#333);font-family:var(--util)}.imp label span{flex:1}.imp input{width:20px;height:20px;accent-color:var(--gold)}
 </style>
 
 </head><body>
@@ -304,6 +306,7 @@ img.portrait.lg{width:96px;height:96px}
   <section class="view wrap" id="v-slots" hidden></section>
   <section class="view wrap" id="v-brew" hidden></section>
   <section class="view wrap" id="v-world" hidden></section>
+  <section class="view wrap" id="v-rules" hidden></section>
 </main>
 
 <nav class="tabs" aria-label="Sections"><div class="in" role="tablist">
@@ -312,6 +315,7 @@ img.portrait.lg{width:96px;height:96px}
   <button type="button" role="tab" data-v="book" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5z"/><path d="M20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5z"/></svg>Spellbook</button>
   <button type="button" role="tab" data-v="slots" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M12 3l5 9-5 9-5-9z"/><path d="M12 3v18"/></svg>Slots</button>
   <button type="button" role="tab" data-v="world" aria-selected="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5s1.2-6.1 3.8-8.5z"/></svg>World</button>
+  <button type="button" role="tab" data-v="rules" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/><path d="M5 4v16"/></svg>Rules</button>
   <button type="button" role="tab" data-v="brew" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M15 4l5 5L9 20H4v-5z"/><path d="M13 6l5 5"/></svg>Homebrew</button>
 </div></nav>
 
@@ -670,7 +674,15 @@ function pact(lvl){ // Warlock Pact Magic: [count, slot level]
 /* ---------- storage ---------- */
 const KEY='ev-spellbook-v1';
 function load(){ try{ const t=localStorage.getItem(KEY); if(t) return JSON.parse(t);}catch(e){} return null; }
-function save(){ try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){} }
+// The rules library can be several MB, more than localStorage holds, so it lives in IndexedDB.
+// S.libIdb marks that the IndexedDB copy is the current one; without it localStorage holds the library.
+let libInIdb=false;
+function save(){ try{ localStorage.setItem(KEY,JSON.stringify(libInIdb?Object.assign({},S,{lib:{},libIdb:1}):S)); return true; }catch(e){ return false; } }
+function libStore(mode,fn){ return new Promise((res,rej)=>{ const o=indexedDB.open('ev-library',1);
+  o.onupgradeneeded=()=>o.result.createObjectStore('kv'); o.onerror=()=>rej(o.error);
+  o.onsuccess=()=>{ const db=o.result, t=db.transaction('kv',mode), q=fn(t.objectStore('kv'));
+    t.oncomplete=()=>{ db.close(); res(q.result); }; t.onabort=t.onerror=()=>{ db.close(); rej(t.error); }; }; }); }
+async function saveLib(){ try{ await libStore('readwrite',st=>st.put(S.lib,'lib')); libInIdb=true; }catch(e){ libInIdb=false; } return save(); }
 const uid=()=>Math.random().toString(36).slice(2,10);
 const ABIL={int:'Intelligence',wis:'Wisdom',cha:'Charisma'};
 // Prepared spells and cantrips by level 1-20, from the SRD 5.2.1 class tables
@@ -713,7 +725,10 @@ function seed(){
 }
 let S=load()||seed();
 S.ui=S.ui||{tab:'spells'};
-S.classes=S.classes||[];
+S.classes=S.classes||[]; S.lib=S.lib||{};
+libInIdb=!!S.libIdb; delete S.libIdb;
+// read the library, or move it out of localStorage for installs from before this version
+const libReady=libInIdb?libStore('readonly',st=>st.get('lib')).then(l=>{ S.lib=l||{}; }).catch(()=>{}):Object.keys(S.lib).length?saveLib():Promise.resolve();
 // Remove the old built-in example homebrew spell from earlier installs
 S.brew=S.brew.filter(b=>!(b.n==='Brill Anchor'&&/^\*Example homebrew spell/.test(b.x)));
 S.chars.forEach(c=>Object.keys(c.known).forEach(id=>{ if(!byId(id)){ delete c.known[id]; if(c.always) delete c.always[id]; } }));
@@ -751,7 +766,7 @@ function md(src){
 function setTab(v){
   S.ui.tab=v; save();
   document.querySelectorAll('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.v===v)));
-  ['sheet','spells','book','slots','brew','world'].forEach(k=>$('#v-'+k).hidden=k!==v);
+  ['sheet','spells','book','slots','brew','world','rules'].forEach(k=>$('#v-'+k).hidden=k!==v);
   render(); window.scrollTo(0,0);
 }
 function render(){
@@ -760,7 +775,7 @@ function render(){
   $('#whoName').textContent=c?c.name:'No character';
   $('#whoCls').textContent=c?c.cls+' · level '+c.level:'Tap to add';
   const v=S.ui.tab;
-  if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else renderBrew();
+  if(v==='sheet') renderSheet(); else if(v==='spells') renderSpells(); else if(v==='book') renderBook(); else if(v==='slots') renderSlots(); else if(v==='world') renderWorld(); else if(v==='rules') renderRules(); else renderBrew();
 }
 
 function spellLi(s,c,showPrep){
@@ -904,7 +919,7 @@ function renderBrew(){
   <div class="actions"><button class="btn blood" type="button" id="brewDelAll">Delete all homebrew spells</button></div>
   <div id="brewDelConfirm"></div>`:''}
   <h3 class="sec">Import</h3>
-  <p class="lead">Paste homebrew or a backup, or pick a file. Homebrew is added to yours. A backup replaces everything on this phone.</p>
+  <p class="lead">Paste homebrew, a rules library file or a backup, or pick a file. One file can hold spells, classes, species, backgrounds, feats and items. You see a summary before anything is added. A backup replaces everything on this phone.</p>
   <textarea class="io" id="ioText" aria-label="Paste homebrew or backup here" placeholder="Paste here"></textarea>
   <div class="actions"><button class="btn solid" type="button" id="doImport">Import pasted text</button><button class="btn quiet" type="button" id="ioPick">Pick a file</button><input id="ioFile" class="vh" type="file" accept=".json,application/json,text/plain" tabindex="-1" aria-hidden="true"></div>
   <p class="err" id="ioErr" hidden></p>
@@ -950,27 +965,73 @@ function doImport(text){
   let o; try{ o=JSON.parse(text); }catch(e){ err.textContent='That text is not a homebrew list or backup. Paste the whole thing, from the first { to the last }.'; err.hidden=false; return; }
   const valid=s=>s&&typeof s.n==='string'&&Number.isInteger(s.l)&&s.l>=0&&s.l<=9;
   if(o.type==='ev-backup'&&Array.isArray(o.chars)&&Array.isArray(o.brew)){
-    delete o.type; S=o; S.ui=S.ui||{tab:'brew'}; S.classes=S.classes||[]; save(); render(); toast('Backup restored'); return;
+    delete o.type; delete o.libIdb; libReady.then(async()=>{ S=o; S.ui=S.ui||{tab:'brew'}; S.classes=S.classes||[]; S.lib=S.lib||{}; const ok=await saveLib(); $('#v-rules').dataset.built=''; render(); toast(ok?'Backup restored':'Restored, but this phone is out of storage space'); }); return;
   }
-  const arr=Array.isArray(o)?o:(o.spells||[]);
-  const good=arr.filter(valid);
-  let kAdded=0;
-  for(const k0 of (Array.isArray(o.classes)?o.classes:[])){
-    if(!k0||typeof k0.name!=='string'||!k0.name.trim()||CLASSES.includes(k0.name)) continue;
-    const k={id:'kc-'+uid(),name:k0.name.trim().slice(0,40),caster:CASTERS[k0.caster]?k0.caster:'none',abil:ABIL[k0.abil]?k0.abil:'int',prep:PREPRULES[k0.prep]?k0.prep:undefined,full:!!k0.full,spells:(k0.spells||[]).filter(x=>typeof x==='string')};
-    const ex=S.classes.find(x=>x.name.toLowerCase()===k.name.toLowerCase());
-    if(ex){ ex.caster=k.caster; ex.abil=k.abil; ex.prep=k.prep; ex.full=k.full; ex.spells=Array.from(new Set(ex.spells.concat(k.spells))); } else S.classes.push(k);
-    kAdded++;
+  if(!previewImport(o,()=>{ $('#ioText').value=''; })){ err.textContent='No spells, species, feats or other entries found in that text.'; err.hidden=false; }
+}
+
+/* ---------- one-file import: sort by type, show a summary, then save ---------- */
+const validSpell=s=>s&&typeof s.n==='string'&&s.n.trim()&&Number.isInteger(s.l)&&s.l>=0&&s.l<=9;
+// Split a file into the sections the app knows, and report what it does not.
+function readImport(o){
+  const parts=[], skipped=[];
+  if(!o||typeof o!=='object') return {parts,skipped};
+  if(Array.isArray(o)) o={spells:o};
+  const add=(key,label,list,all)=>{ if(list.length) parts.push({key,label,list}); if(all>list.length) skipped.push(label+': '+(all-list.length)+' without a '+(key==='spells'?'name or level':'name')); };
+  const arr=k=>Array.isArray(o[k])?o[k]:[];
+  add('spells','Spells',arr('spells').filter(validSpell),arr('spells').length);
+  // custom spell-list classes use "name"; rules library classes use "n"
+  const lists=arr('classes').filter(k=>k&&typeof k.name==='string'&&k.name.trim()&&!k.n&&!CLASSES.includes(k.name));
+  if(lists.length) parts.push({key:'lists',label:'Custom class spell lists',list:lists});
+  for(const [k,label] of LIBCATS){
+    const src=k==='classes'?arr(k).filter(x=>!(x&&x.name&&!x.n)):arr(k);
+    add(k,label,src.filter(x=>x&&typeof x.n==='string'&&x.n.trim()),src.length);
   }
-  if(!good.length&&kAdded){ save(); $('#ioText').value=''; render(); toast(kAdded+' classes imported'); return; }
-  if(!good.length){ err.textContent='No spells found in that text.'; err.hidden=false; return; }
-  let added=0,updated=0;
-  for(const s0 of good){
-    const s=normBrew(s0);
-    const i=S.brew.findIndex(b=>b.id===s.id||b.n.toLowerCase()===s.n.toLowerCase());
-    if(i>=0){ s.id=S.brew[i].id; S.brew[i]=s; updated++; } else { S.brew.push(s); added++; }
+  const known=['type','v','spells'].concat(LIBCATS.map(c=>c[0]));
+  Object.keys(o).filter(k=>!known.includes(k)).forEach(k=>skipped.push('“'+k+'”'+(Array.isArray(o[k])?' ('+o[k].length+')':'')+', a type the app does not know'));
+  return {parts,skipped};
+}
+function previewImport(o,done){
+  const {parts,skipped}=readImport(o); if(!parts.length) return false;
+  openSheet(`<div class="ph"><div><h2>Import</h2><div class="sub">Nothing is saved yet</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  <div class="imp">${parts.map((p,i)=>`<label><input type="checkbox" data-imp="${i}" checked><span>${esc(p.label)}</span><b>${p.list.length}</b></label>`).join('')}</div>
+  ${skipped.length?`<h3 class="sec">Left out</h3><ul class="note">${skipped.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+  <p class="note">Entries you already have under the same name are updated, not doubled.</p><p class="err" id="impErr" hidden></p>
+  <div class="actions"><button class="btn solid" type="button" id="impYes">Import</button></div>`,p=>{
+    p.querySelector('#impYes').addEventListener('click',async e=>{
+      const pick=parts.filter((_,i)=>p.querySelector(`[data-imp="${i}"]`).checked), er=p.querySelector('#impErr');
+      if(!pick.length){ er.textContent='Tick at least one type.'; er.hidden=false; return; }
+      e.target.disabled=true; await libReady;
+      const msg=applyImport(pick), ok=await saveLib();
+      $('#v-rules').dataset.built=''; autoFill(); render();
+      if(!ok){ er.textContent='This phone is out of storage space, so the import will be lost when you close the app. Untick some types, or remove a portrait or old entries, and import again.'; er.hidden=false; e.target.disabled=false; return; }
+      done&&done(); closeSheet(); toast(msg);
+    });
+  });
+  return true;
+}
+function applyImport(parts){
+  const msg=[], lib={};
+  for(const {key,list} of parts){
+    if(key==='spells'){
+      const byName=new Map(S.brew.map((b,i)=>[b.n.toLowerCase(),i])), byKey=new Map(S.brew.map((b,i)=>[b.id,i]));
+      let added=0,updated=0;
+      for(const s0 of list){
+        const s=normBrew(s0), i=byKey.has(s.id)?byKey.get(s.id):byName.get(s.n.toLowerCase());
+        if(i!=null){ s.id=S.brew[i].id; S.brew[i]=s; updated++; } else { byName.set(s.n.toLowerCase(),S.brew.length); byKey.set(s.id,S.brew.length); S.brew.push(s); added++; }
+      }
+      msg.push(`${added} spells added`+(updated?`, ${updated} updated`:''));
+    } else if(key==='lists'){
+      for(const k0 of list){
+        const k={id:'kc-'+uid(),name:k0.name.trim().slice(0,40),caster:CASTERS[k0.caster]?k0.caster:'none',abil:ABIL[k0.abil]?k0.abil:'int',prep:PREPRULES[k0.prep]?k0.prep:undefined,full:!!k0.full,spells:(k0.spells||[]).filter(x=>typeof x==='string')};
+        const ex=S.classes.find(x=>x.name.toLowerCase()===k.name.toLowerCase());
+        if(ex){ ex.caster=k.caster; ex.abil=k.abil; ex.prep=k.prep; ex.full=k.full; ex.spells=Array.from(new Set(ex.spells.concat(k.spells))); } else S.classes.push(k);
+      }
+      msg.push(list.length+' class lists');
+    } else lib[key]=list;
   }
-  save(); $('#ioText').value=''; render(); toast(`${added} added, ${updated} updated`+(kAdded?`, ${kAdded} classes`:''));
+  const r=libImport(lib); if(r) msg.push(r);
+  return msg.join(', ');
 }
 function normBrew(s){
   return {id:String(s.id||'').startsWith('hb-')?String(s.id):'hb-'+uid(),n:String(s.n).slice(0,80),l:s.l,s:SCHOOLS.includes(s.s)?s.s:'Evocation',c:(s.c||[]).filter(x=>CLASSES.includes(x)),t:String(s.t||'Action'),r:String(s.r||'Self'),k:String(s.k||''),m:String(s.m||''),d:String(s.d||'Instantaneous'),co:!!s.co,ri:!!s.ri,x:String(s.x||''),hb:true};
@@ -995,7 +1056,7 @@ function renderSheet(){
   const h=sheetOf(c), pb=prof(c.level), mod=k=>md5(h.ab[k]||10);
   const sv=k=>mod(k)+(h.sv[k]?pb:0), sk=([n,k])=>mod(k)+(h.sk[n]===2?pb*2:h.sk[n]===1?pb:0);
   const perc=10+sk(['Perception','wis']), hpw=Math.max(0,Math.min(100,Math.round(100*h.hp.cur/Math.max(1,h.hp.max))));
-  const die=HD[c.cls]||(cclass(c.cls)?8:8);
+  const die=HD[c.cls]||cclass(c.cls)?.hd||8;
   el.innerHTML=`<div class="sh-top">${h.story&&h.story.pic?`<img class="portrait" src="${h.story.pic}" alt="Portrait of ${esc(c.name)}">`:''}<div style="flex:1;min-width:0"><div class="who2">${esc(c.name)}</div><div class="sub">${esc(c.cls)} ${c.level}${h.species?' · '+esc(h.species):''}${h.bg?' · '+esc(h.bg):''}</div></div>
     <div class="castrow" style="margin:0"><button class="chip" type="button" id="insp" aria-pressed="${!!h.insp}">${h.insp?'✦ ':''}Heroic Inspiration</button>${c.level<20?'<button class="chip" type="button" id="lvlUp">Level up</button>':''}</div></div>
   <div class="shgrid"><div class="col">
@@ -1033,7 +1094,7 @@ function renderSheet(){
   <label for="n-feats">Feats<textarea class="notes" id="n-feats">${esc(h.notes.feats)}</textarea></label>
   <label for="n-equip">Equipment<textarea class="notes" id="n-equip">${esc(h.notes.equip)}</textarea></label>
   <label for="n-prof">Training and proficiencies<textarea class="notes" id="n-prof">${esc(h.notes.prof)}</textarea></label>
-  <div class="two"><label for="f-species">Species<input id="f-species" type="text" value="${esc(h.species)}" placeholder="Taivari"></label><label for="f-bg">Background<input id="f-bg" type="text" value="${esc(h.bg)}"></label></div></div>
+  <div class="two"><label for="f-species">Species<input id="f-species" type="text" list="dl-species" value="${esc(h.species)}" placeholder="Taivari"><datalist id="dl-species">${(S.lib.species||[]).map(x=>`<option value="${esc(x.n)}">`).join('')}</datalist></label><label for="f-bg">Background<input id="f-bg" type="text" value="${esc(h.bg)}"></label></div></div>
   </div></div>
   ${extrasHTML(c,h)}
   <div class="rests"><button class="btn quiet" type="button" id="shShort">Short rest</button><button class="btn solid" type="button" id="shLong">Long rest</button></div>
@@ -1063,6 +1124,458 @@ function renderSheet(){
   $('#shShort').addEventListener('click',()=>{shortRest(c);S2();toast('Short rest taken');});
   $('#shLong').addEventListener('click',()=>{longRest(c);S2();toast('Long rest: HP, hit dice, slots and features restored');});
 }
+
+/* ---------- rules library ---------- */
+const LIBCATS=[['classes','Classes'],['species','Species'],['backgrounds','Backgrounds'],['feats','Feats'],['items','Items'],['other','Other']];
+const ONE={classes:'class',species:'species',backgrounds:'background',feats:'feat',items:'item',other:'entry'};
+const WORD={classes:'classes',species:'species',backgrounds:'backgrounds',feats:'feats',items:'items',other:'entries'};
+const RF={cat:'species',q:'',src:''};
+function libImport(o){
+  let tot=[],n=0;
+  for(const [k] of LIBCATS){
+    const arr=Array.isArray(o[k])?o[k].filter(x=>x&&typeof x.n==='string'&&x.n.trim()):[]; if(!arr.length) continue;
+    const cur=S.lib[k]=S.lib[k]||[], byKey=new Map(cur.map((y,i)=>[y.id,i])), byName=new Map(cur.map((y,i)=>[y.n.toLowerCase()+'|'+y.src,i])); let add=0,upd=0;
+    for(const x of arr){
+      const name=x.n.trim().slice(0,80), src=String(x.src||'').slice(0,20);
+      const e={id:String(x.id||k.slice(0,2)+'-'+uid()).slice(0,80),n:name,base:String(x.base||x.n).slice(0,60),var:String(x.var||'').slice(0,60),src,size:String(x.size||'').slice(0,40),speed:String(x.speed||'').slice(0,120),ab:String(x.ab||'').slice(0,300),intro:String(x.intro||x.x||''),traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>({n:t.n.slice(0,80),x:String(t.x||'')}))};
+      if(k==='classes') Object.assign(e,classEntry(x));
+      else if(k!=='species') Object.assign(e,{meta:String(x.meta||'').slice(0,120),base:String(x.base||name[0].toUpperCase()).slice(0,60)});
+      const i=byKey.has(e.id)?byKey.get(e.id):byName.get(name.toLowerCase()+'|'+src);
+      if(i!=null){ e.id=cur[i].id; cur[i]=e; upd++; } else { byKey.set(e.id,cur.length); byName.set(name.toLowerCase()+'|'+src,cur.length); cur.push(e); add++; }
+    }
+    tot.push(`${add} ${add===1?ONE[k]:WORD[k]} added`+(upd?`, ${upd} updated`:'')); n+=add+upd;
+  }
+  return n?tot.join(', '):'';
+}
+function libCount(){ return LIBCATS.reduce((a,[k])=>a+(S.lib[k]||[]).length,0); }
+/* ---------- read a class from a laserllama / GM Binder style PDF ----------
+   pages: [{n, width, height, items:[{x, y (from top), h, w, s, f}]}]
+   Headings are told apart by text size: chapter (19), section (15), feature (13). */
+function pdfItems(textItems, pageHeight){
+  const seen=new Set(), out=[];
+  for(const it of textItems){
+    // GM Binder heading fonts store their letters in the private use area (U+F0xx)
+    const s=it.str.replace(/[\uf000-\uf0ff]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xf000));
+    if(!s) continue;
+    const x=it.transform[4], y=pageHeight-it.transform[5], k=Math.round(x)+','+Math.round(y)+s;
+    if(seen.has(k)) continue; seen.add(k); // headings are often printed twice on top of each other
+    out.push({x,y,h:it.height,w:it.width,s,f:it.fontName});
+  }
+  return out;
+}
+// "Additional Archetype" and "Warrior Archetype" are the same choice
+// (also "Sacred Oath" and "Breaking an Oath", "Academies of War" and "Academy")
+const singular=w=>w.replace(/ies$/i,'y').replace(/s$/i,'');
+function sameChoice(a,b){ const k=v=>singular(v.toLowerCase().replace(/ of .*/,'').split(' ').pop()); return k(a)===k(b); }
+const LEVELTAG=/-level .* fea?t?ure$/i; // one book spells it "feture"
+const STATLINE=/^(Tiny|Small|Medium|Large|Huge|Gargantuan)( or \w+)? (aberration|beast|celestial|construct|dragon|elemental|fey|fiend|giant|humanoid|monstrosity|ooze|plant|undead)\b/i;
+function parseClassPdf(pages, docTitle){
+  const ORDRE=/^(\d{1,2})(st|nd|rd|th)$/, clean=s=>s.replace(/\s+/g,' ').trim();
+  const join=its=>{ let s='',e=null; for(const a of its){ if(e!==null&&a.x-e>Math.max(a.h,7)*0.17&&!s.endsWith(' ')&&!a.s.startsWith(' ')) s+=' '; s+=a.s; e=a.x+a.w; } return clean(s); };
+  const rows=(its,tol)=>{ const L=[]; its.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(a=>{ const l=L.find(l=>Math.abs(l.y-a.y)<tol); if(l) l.it.push(a); else L.push({y:a.y,it:[a]}); }); L.forEach(l=>l.it.sort((a,b)=>a.x-b.x)); return L.sort((a,b)=>a.y-b.y); };
+
+  // 1. the level table spans the page, so take it out before splitting into columns
+  let table=null; const skip=new Set();
+  for(const p of pages){
+    // the table can span the page or sit in one column of it
+    let head=null, part=p.items;
+    for(const half of [p.items,p.items.filter(a=>a.x<p.width/2-6),p.items.filter(a=>a.x>=p.width/2-6)]){
+      head=rows(half,4).find(l=>/^Level\b.*\bFeatures\b/.test(join(l.it))); if(head){ part=half; break; }
+    }
+    if(!head) continue;
+    if(head.it.every(a=>a.x>=p.width/2-6)) part=p.items.filter(a=>a.x>=p.width/2-6);
+    else if(head.it.every(a=>a.x+a.w<p.width/2)) part=p.items.filter(a=>a.x<p.width/2-6);
+    const firsts=part.filter(a=>ORDRE.test(a.s.trim())&&a.y>head.y&&a.x<head.it[0].x+20&&a.x>head.it[0].x-20).sort((a,b)=>a.y-b.y);
+    const lv=firsts.filter(a=>+a.s.match(/\d+/)[0]<=20); if(lv.length<10) continue;
+    const top=head.y-14, bottom=lv[lv.length-1].y+10;
+    const all=part.filter(a=>a.y>=top&&a.y<=bottom); all.forEach(a=>skip.add(a));
+    // header words, merged when they sit above each other ("Channel" / "Divinity")
+    const cols=[];
+    all.filter(a=>a.y<head.y+2&&a.s.trim()).sort((a,b)=>a.y-b.y).forEach(a=>{
+      const parts=[]; const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m;
+      while((m=re.exec(a.s))) parts.push({s:m[0],c:a.x+step*(m.index+m[0].length/2)});
+      parts.forEach(w=>{ const col=cols.find(k=>Math.abs(k.c-w.c)<9); if(col) col.t+=' '+w.s; else cols.push({t:w.s,c:w.c}); });
+    });
+    cols.sort((a,b)=>a.c-b.c);
+    // "Class Features" is one column
+    const stray=cols.findIndex((k,i)=>k.t==='Class'&&cols[i+1]&&cols[i+1].t==='Features'); if(stray>=0) cols.splice(stray,1);
+    const data=lv.map((f,n)=>{ const cells={}; const words=[];
+      // long feature lists wrap, so a row is everything closer to its level number than to the next
+      const lo=n?(lv[n-1].y+f.y)/2:head.y+2, hi=lv[n+1]?(f.y+lv[n+1].y)/2:bottom+1;
+      all.filter(a=>a.y>=lo&&a.y<hi).sort((a,b)=>Math.abs(a.y-b.y)<4?a.x-b.x:a.y-b.y).forEach(a=>{ const step=a.w/Math.max(1,a.s.length); const re=/\S+/g; let m; while((m=re.exec(a.s))) words.push({s:m[0],c:a.x+step*(m.index+m[0].length/2),x:a.x+step*m.index,e:a.x+step*(m.index+m[0].length)}); });
+      const fi=cols.findIndex(k=>/^Features$/i.test(k.t)); const pb=words.findIndex(w=>/^\+\d$/.test(w.s));
+      const after=cols[fi+1]?cols[fi+1].c-14:1e4;
+      // a wrapped cell starts above its own row, so go by position rather than by order
+      cells.features=words.filter((w,i)=>pb<0||(i!==pb&&w.x>words[pb].e-2)).filter(w=>w.c<after).map(w=>w.s).join(' ').replace(/─/g,'—');
+      words.filter(w=>w.c>=after).forEach(w=>{ if(w.s==='─') w.s='—'; let best=fi+1; cols.forEach((k,i)=>{ if(i>fi&&Math.abs(k.c-w.c)<Math.abs(cols[best].c-w.c)) best=i; }); cells[cols[best].t]=cells[cols[best].t]?cells[cols[best].t]+' '+w.s:w.s; });
+      return {lvl:+f.s.match(/\d+/)[0],cells};
+    });
+    // a word with nothing under it is the first half of the next column's name ("Tall Tales")
+    for(let i=0;i<cols.length-1;i++){ const t=cols[i].t; if(/^(level|features|pb)$/i.test(t)||data.some(r=>r.cells[t])) continue;
+      const next=cols[i+1].t, both=t+' '+next; data.forEach(r=>{ if(r.cells[next]){ r.cells[both]=r.cells[next]; delete r.cells[next]; } }); cols.splice(i,2,{t:both,c:cols[i+1].c}); i--; }
+    table={cols:cols.map(k=>k.t),rows:data}; break;
+  }
+
+  // 2. every other line, in reading order: page by page, left column then right
+  const lines=[];
+  pages.forEach(p=>{ const mid=p.width/2-6;
+    [0,1].forEach(col=>{
+      const its=p.items.filter(a=>!skip.has(a)&&(a.x<mid?0:1)===col&&a.y<p.height-40); // columns can run almost to the page edge
+      const left=col?mid+23:47;
+      rows(its,4).forEach(l=>{ const t=join(l.it); if(!t) return; const h=Math.max(...l.it.map(a=>a.h));
+        lines.push({t,h,y:l.y,x:l.it[0].x-left,f:l.it[0].f,it:l.it,page:p.n,col,left}); });
+    });
+  });
+  // the back cover repeats the title in huge letters: everything from there on is credits
+  const cover=lines.findIndex(l=>l.page>1&&l.h>=30); if(cover>=0) lines.splice(cover);
+  const kind=l=>l.h>=17&&l.h<30?1:l.h>=13.6&&l.h<17?2:l.h>=12.2&&l.h<13.6?3:0;
+
+  // 3. heading tree: chapter > section > feature
+  const chapters=[]; let ch=null, sec=null, fe=null, prevKind=0;
+  for(let i=0;i<lines.length;i++){
+    const l=lines[i], k=kind(l);
+    // a creature's stat block stays inside whatever introduces it
+    if(k&&ch&&(/^(traits|actions|bonus actions|reactions|legendary actions)$/i.test(l.t)||lines.slice(i+1,i+3).some(n=>n.h<12.2&&STATLINE.test(n.t)))){
+      (fe||sec||ch).lines.push(Object.assign({},l,{h:11.7})); prevKind=0; continue; }
+    if(k&&k<3&&sec&&l.t.length>=3&&l.t===l.t.toUpperCase()){ (fe||sec).lines.push(Object.assign({},l,{h:11.7})); prevKind=0; continue; }
+    if(k){
+      const node={t:l.t,lines:[],kids:[]};
+      const last=k===1?ch:k===2?sec:fe;
+      if(prevKind===k&&last&&!last.lines.length) last.t+=' '+l.t; // heading wrapped onto two lines
+      else if(k===1){ ch=node; chapters.push(ch); sec=fe=null; }
+      else if(k===2&&ch){ sec=node; ch.kids.push(sec); fe=null; }
+      else if(k===3&&ch){ fe=node; if(sec) sec.kids.push(fe); else ch.kids.push(Object.assign(fe,{loose:true})); }
+      prevKind=k; continue;
+    }
+    prevKind=0;
+    const to=fe||sec||ch; if(to) to.lines.push(l);
+  }
+  const feat=chapters.find(c=>/^class features$/i.test(c.t));
+  // without "Class Features" it may be an expansion: extra subclasses and options for a class
+
+  // lines back to paragraphs, small tables and italic sub-titles
+  const toText=ls=>{
+    const out=[]; let buf='', prev=null, tbl=null, colName='Spells';
+    const push=()=>{ if(buf) out.push(buf); buf=''; if(tbl){ out.push(tbl.join('\n')); tbl=null; } };
+    ls.forEach(l=>{
+      let t=l.t.replace(/(\S) ?\bll\b/g,'$1 (LL)').replace(/\b(ST) (R)\b|\b(DE) (X)\b|\b(CO) (N)\b|\b(IN) (T)\b|\b(WI) (S)\b|\b(CH) (A)\b/g,m=>m.replace(' ',''));
+      if(l.h<7) return;
+      if(/^\d+\w\w-level .* fea?t?ure$/i.test(t)) return;
+      if(l.h>=10.8&&l.h<12.2){ push(); out.push('**'+t+'**'); prev=null; return; } // box title
+      if(l.h>=9.3&&l.h<10.2){ // table rows
+        const m=t.match(/^(\d{1,2}(?:st|nd|rd|th))\s+(.+)$/);
+        if(m){
+          // rows of numbers become columns, anything else stays one column
+          const nums=m[2].split(' '), cells=nums.length>1&&nums.every(v=>/^(\d+(st|nd|rd|th)?|d\d+|\+\d+|[—─-])$/.test(v))?nums:[m[2]];
+          if(!tbl){ if(buf){ out.push(buf); buf=''; }
+            const hw=(out[out.length-1]||'').split(' '); let names=cells.length>1&&hw[0]==='Level'&&hw.length===cells.length+1?hw.slice(1):null;
+            if(names){ out.pop(); } else names=cells.length>1?cells.map(()=>' '):[colName];
+            tbl=['| Level | '+names.join(' | ')+' |','|---|'+names.map(()=>'---|').join('')]; }
+          tbl.push('| '+m[1]+' | '+cells.join(' | ')+' |'); }
+        else if(!/level/i.test(t)){ if(tbl) push(); if(buf){ out.push(buf); buf=''; } out.push(t); }
+        else { const head=t.match(/^(?:\w+ )?Level (\w+)$/i); if(head) colName=head[1]; else out.push(t); }
+        prev=l; return;
+      }
+      if(tbl) push();
+      const label=t.match(/^([A-Z][A-Za-z' ]{1,40}[.:])(\s|$)/);
+      const starts=!buf||/[.!?:]$/.test(buf);
+      const bold=starts&&label&&l.it[0].f!==(l.it[l.it.length-1].f)||/^(Hit Dice|Hit Points at|Armor:|Weapons:|Tools:|Saving Throws|Skills:|\(a\))/.test(t);
+      const gap=prev&&(prev.col!==l.col||prev.page!==l.page?false:l.y-prev.y>l.h*1.5);
+      const indent=l.x>5&&/[.!?:]$/.test(buf);
+      if(buf&&(gap||indent||bold)){ out.push(buf); buf=''; }
+      if(bold&&label) t='**'+label[1]+'**'+t.slice(label[1].length);
+      buf+=(buf?' ':'')+t; prev=l;
+    });
+    push(); return out.join('\n\n');
+  };
+  const full=n=>[toText(n.lines)].concat(n.kids.map(k=>'**'+k.t+'**\n\n'+full(k))).filter(Boolean).join('\n\n');
+
+  // a spell list: two narrow lists side by side in each column
+  function spellList(body){
+    const HEAD=/^(Cantrips|\d\w\w[- ]level)/i;
+    const first=body.findIndex(l=>HEAD.test(l.t)&&l.h>=10.8);
+    if(first<0) return null;
+    // "School Spell" tables run across the whole page under one heading, so they go by height
+    const wide=body.some(l=>/School Spell/i.test(l.t));
+    const cells=[];
+    body.slice(first).forEach(l=>{
+      if(HEAD.test(l.t)&&kind(l)){ cells.push({t:l.t,k:wide?[l.page,l.y,0,0]:[l.page,l.col,0,l.y]}); return; }
+      if(kind(l)) return;
+      const mark=a=>a.h<8||a.s.trim()==='*';
+      const big=l.it.filter(a=>!mark(a)), halves=[[],[]], side=a=>a.x-l.left<105?0:1;
+      big.forEach(a=>halves[side(a)].push(a));
+      // a raised mark belongs to the word before it
+      l.it.filter(mark).forEach(a=>{ const before=big.filter(b=>b.x<a.x).pop(); if(before){ const h=halves[side(before)]; h.splice(h.indexOf(before)+1,0,a); } });
+      halves.forEach((h,i)=>{ const t=join(h).replace(/(\S) ?\b(?:ll)+\b/g,'$1 (LL)').replace(/^(Abj|Con|Div|Enc|Evo|Ill|Ilu|Nec|Tra|Trs)\b\.? /,'').replace(/^[—─] ?/,'');
+        if(t&&t.length<39&&!/^(School Spell ?)+$|^,|Guide to|Options|Spell List|tag\.$/i.test(t)&&!(t.length>20&&t.endsWith('.'))) // not a stray bit of the introduction
+          cells.push({t,k:wide?[l.page,l.y,l.col,i]:[l.page,l.col,i,l.y]}); });
+    });
+    cells.sort((a,b)=>a.k[0]-b.k[0]||a.k[1]-b.k[1]||a.k[2]-b.k[2]||a.k[3]-b.k[3]);
+    const lists={}, names=[]; let cur=null;
+    cells.forEach(c=>{ const m=c.t.match(HEAD); if(m){ cur=m[1].replace(/[- ]level/i,'-Level'); lists[cur]=lists[cur]||[]; } else if(cur){ lists[cur].push(c.t); names.push(c.t.replace(/\s*(\(.*?\)|\*+)/g,'').trim().toLowerCase()); } });
+    const order=Object.keys(lists).sort((a,b)=>(parseInt(a)||0)-(parseInt(b)||0));
+    if(!order.length) return null;
+    const intro=toText(body.slice(0,first));
+    return {text:(intro?intro+'\n\n':'')+order.map(k=>'**'+k+':** '+lists[k].join(', ')).join('\n\n'),names};
+  }
+
+  // 4. features
+  const addChoice=(label,opts)=>{ label=label.replace(/^(additional|alternate|new) /i,'');
+    const have=choices.find(k=>sameChoice(k.label,label)); if(have) have.opts=have.opts.concat(opts); else choices.push({label,opts}); };
+  const after=feat?chapters.slice(chapters.indexOf(feat)+1):chapters;
+  const tableLevel=name=>{ if(!table) return 0; const plain=v=>v.toLowerCase().replace('score increase','score improvement'); const r=table.rows.find(r=>plain(r.cells.features).includes(plain(name))); return r?r.lvl:0; };
+  const textLevel=s=>{ const m=s.match(/(\d{1,2})(?:st|nd|rd|th)[- ]level/i); return m?+m[1]:0; };
+  const traits=[], ref=[], choices=[], options=[];
+  const add=(n,lvl,x,opt,sub)=>{ if(!x) return; const t={n,lvl:lvl||1,x,opt:opt||'',sub:!!sub};
+    if(/once you (?:have )?use[d]? this (?:feature|ability)[^.]*?(long rest|short or long rest)/i.test(x.replace(/\n/g,' '))){ t.max={[t.lvl]:1}; t.rest=/short or long rest/i.test(x)?'sr':'lr'; }
+    traits.push(t); };
+  (feat?feat.kids:[]).forEach(s=>{
+    if(s.loose){ ref.push({n:s.t,x:full(s)}); return; }
+    const intro=toText(s.lines);
+    const isChoice=s.kids.length>1&&/\bchoose (?:a|an|one)\b/i.test(intro)&&/\b(below|following)\b/i.test(intro);
+    if(isChoice){
+      choices.push({label:s.t,opts:s.kids.map(k=>k.t)}); s.kids.forEach(k=>options.push(k.t));
+      s.kids.forEach(k=>add(s.t+': '+k.t,tableLevel(s.t)||textLevel(intro),toText(k.lines),k.t));
+      return;
+    }
+    const tied=s.kids.filter(k=>options.some(o=>k.t.includes(o)));
+    if(tied.length>1){ const lvl=tableLevel(s.t)||textLevel(intro); tied.forEach(k=>add(k.t,lvl,toText(k.lines),options.find(o=>k.t.includes(o)))); return; }
+    const x=full(s); add(s.t,tableLevel(s.t)||textLevel(x),x);
+  });
+
+  // 5. subclasses: any later chapter whose sections hold features
+  const tagOf=k=>k.lines.slice(0,2).map(l=>l.t).find(t=>LEVELTAG.test(t));
+  const isList=x=>/\b(beasts|spell list|spells)$/i.test(x.t); // lists belonging to the subclass above them
+  const keep=x=>{ const list=/spell list$/i.test(x.t)&&!x.kids.length&&spellList(x.lines); const t=list?list.text:full(x); if(t) ref.push({n:x.t,x:t}); };
+  after.forEach(c=>{
+    const subs=c.kids.filter(s=>!s.loose&&!isList(s)&&s.kids.some(tagOf));
+    if(!subs.length) return;
+    addChoice(singular(c.t),subs.map(s=>s.t));
+    let last=null, owner='';
+    c.kids.forEach(s=>{
+      if(subs.includes(s)){ owner=s.t; last=null; }
+      else{
+        // other sections (mutagens, recipes, spell lists) are kept to read
+        const own=Object.assign({},s,{kids:s.kids.filter(k=>!tagOf(k))});
+        if(!s.loose&&(own.lines.length||own.kids.length)) keep(own);
+        if(!isList(s)||!owner) return;
+      }
+      s.kids.forEach(k=>{
+        const tag=tagOf(k);
+        if(!subs.includes(s)&&!tag) return;
+        // a heading without its own level line belongs to the feature above it
+        if(!tag&&last){ last.x+='\n\n**'+k.t+'**\n\n'+toText(k.lines); return; }
+        const n=traits.length; add(k.t,textLevel(tag||''),toText(k.lines),owner,true); if(traits.length>n) last=traits[traits.length-1];
+      });
+    });
+  });
+
+  // other chapters (lists of options the class learns) are kept for reference
+  after.forEach(c=>{
+    // an expansion's introduction is skipped, but not the feats and items listed under it
+    if(!feat&&/expanded/i.test(c.t)){ c.kids.filter(s=>s.kids.length&&!s.kids.some(tagOf)).forEach(keep); return; }
+    if(/spell list$/i.test(c.t)||choices.some(k=>sameChoice(k.label,singular(c.t)))) return;
+    if(!feat&&!c.kids.length&&!c.lines.some(l=>STATLINE.test(l.t))) return;
+    keep(c);
+  });
+
+  // 6. spell list
+  const spellNames=[];
+  const start=lines.findIndex(l=>kind(l)===1&&/spell list$/i.test(l.t));
+  if(start>=0){
+    const end=lines.findIndex((l,i)=>i>start&&kind(l)===1);
+    const found=spellList(lines.slice(start+1,end<0?lines.length:end));
+    if(found){ ref.push({n:'Spell list',x:found.text}); spellNames.push(...found.names); }
+  }
+
+  // 7. numbers the sheet needs
+  const everything=traits.map(t=>t.x).concat(ref.map(r=>r.x)).join('\n').replace(/\*\*/g,'');
+  const flat=everything.replace(/\s+/g,' ');
+  const name=(clean((docTitle||'').split('|')[0]).replace(/^(.+?)\1+$/,'$1')||(chapters[0]?chapters[0].t:'Imported class')).replace(/^The /i,'').replace(/ Class\b/i,'');
+  const KEY={strength:'str',dexterity:'dex',constitution:'con',intelligence:'int',wisdom:'wis',charisma:'cha'};
+  const sv=(flat.match(/Saving Throws:\s*(\w+),?\s*(?:and )?(\w+)?/i)||[]).slice(1).map(w=>KEY[(w||'').toLowerCase()]).filter(Boolean);
+  const hd=+(flat.match(/Hit Dic?e:\s*1d(\d+)/i)||[])[1]||8;
+  const own=traits.filter(t=>!t.sub).map(t=>t.x).concat(ref.map(r=>r.x)).join(' ').replace(/\*\*/g,'').replace(/\s+/g,' ');
+  const ab=(own.match(/(Intelligence|Wisdom|Charisma) is (?:your|the) spellcasting ability/i)||[])[1];
+  const has=c=>table&&table.cols.includes(c);
+  const caster=has('9th')?'full':has('5th')?'half':has('4th')?'third':table&&table.cols.some(c=>/slot level/i.test(c))?'pact':'none';
+  const prep=caster==='none'?'none':/level \+ your \w+ modifier/i.test(flat)?'modlevel':/half your \w+ level/i.test(flat)?'modhalf':'none';
+  if(table){
+    table.cols.forEach(c=>{ const col=c.toLowerCase().replace(/s$/,'');
+      if(/style|known|spell|cantrip|talent|aspect|tale/.test(col)) return; // how many you know, not uses to spend
+      const t=traits.find(t=>!t.sub&&t.n.toLowerCase().replace(/s$/,'')===col)||(col==='exploit dice'||col==='exploit dic'?traits.find(t=>!t.sub&&/ exploits$/i.test(t.n)):null); if(!t) return;
+      const max={}; table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[c]||'')) max[r.lvl]=+r.cells[c]; });
+      if(Object.keys(max).length){ t.max=max; t.rest=/all (?:expended )?uses when you finish a short or long rest/i.test(t.x)?'sr':'lr'; } });
+    const cols=table.cols.filter(c=>!/^(level|features)$/i.test(c));
+    ref.unshift({n:'Level table',x:'| Level | Features | '+cols.join(' | ')+' |\n|---|---|'+cols.map(()=>'---|').join('')+'\n'+table.rows.map(r=>'| '+r.lvl+' | '+r.cells.features+' | '+cols.map(c=>c==='PB'?'+'+(2+Math.floor((r.lvl-1)/4)):r.cells[c]||'—').join(' | ')+' |').join('\n')});
+  }
+  const known={}; const kc=table&&table.cols.find(c=>/^(spells|spells known)$/i.test(c));
+  if(kc) table.rows.forEach(r=>{ if(/^\d+$/.test(r.cells[kc]||'')) known[r.lvl]=+r.cells[kc]; });
+  traits.sort((a,b)=>a.lvl-b.lvl);
+  if(!feat){
+    const cls=clean(name.replace(/[:(\-–]?\s*\bexpanded\b\)?/i,''));
+    if(!choices.length||!traits.length) return null;
+    return {id:'cl-'+cls.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'-expanded',ext:true,n:cls+': Expanded',base:cls,var:cls+': Expanded',src:'PDF',cls,hd:8,caster:'none',abil:'',prep:'none',list:'',saves:[],skills:[],spellNames:[],known:{},choices,traits,ref,intro:''};
+  }
+  if(!traits.length) return null;
+  const base=name.replace(/^(Alternate|Revised) /i,'');
+  return {id:'cl-'+name.toLowerCase().replace(/[^a-z0-9]+/g,'-'),n:name,base:name,var:name,src:'PDF',cls:name,hd,caster,abil:ab?KEY[ab.toLowerCase()]:'',prep,list:base,saves:sv,skills:[],spellNames,known,choices,traits,ref,intro:''};
+}
+if(typeof module!=='undefined') module.exports={parseClassPdf,pdfItems};
+
+let pdfjsP=null;
+function loadPdfjs(){ return pdfjsP=pdfjsP||import(new URL('pdf.min.mjs',document.baseURI).href).then(m=>{ m.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.min.mjs',document.baseURI).href; return m; }).catch(e=>{ pdfjsP=null; throw e; }); }
+// Read a class PDF on this phone. Nothing is sent anywhere.
+async function readClassPdf(file){
+  const lib=await loadPdfjs();
+  const doc=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  const pages=[];
+  for(let i=1;i<=Math.min(doc.numPages,60);i++){ const pg=await doc.getPage(i), vp=pg.getViewport({scale:1}), tc=await pg.getTextContent(); pages.push({n:i,width:vp.width,height:vp.height,items:pdfItems(tc.items,vp.height)}); }
+  const meta=await doc.getMetadata().catch(()=>null);
+  const e=parseClassPdf(pages,(meta&&meta.info&&meta.info.Title)||file.name.replace(/\.pdf$/i,'').split('_')[0]);
+  doc.destroy(); return e;
+}
+function classEntry(x){
+  const sec=t=>({n:String(t.n||'').slice(0,80),x:String(t.x||'')});
+  const max=m=>m&&typeof m==='object'?Object.fromEntries(Object.entries(m).map(([k,v])=>[+k,+v||0])):0;
+  return {ext:!!x.ext,cls:String(x.cls||x.n).trim().slice(0,40),caster:CASTERS[x.caster]?x.caster:'none',abil:ABIL[x.abil]?x.abil:'',hd:[6,8,10,12].includes(x.hd)?x.hd:8,known:x.known&&typeof x.known==='object'?Object.fromEntries(Object.entries(x.known).map(([k,v])=>[+k,+v||0])):{},spellNames:(Array.isArray(x.spellNames)?x.spellNames:[]).map(n=>String(n).toLowerCase()),prep:PREPRULES[x.prep]?x.prep:'none',list:CLASSES.includes(x.list)?x.list:'',
+    saves:(Array.isArray(x.saves)?x.saves:[]).filter(a=>AB.some(y=>y[0]===a)),skills:(Array.isArray(x.skills)?x.skills:[]).filter(k=>SKILLS.some(y=>y[0]===k)),
+    choices:(Array.isArray(x.choices)?x.choices:x.choice?[x.choice]:[]).filter(k=>k&&Array.isArray(k.opts)).map(k=>({label:String(k.label||'Choice').slice(0,40),opts:k.opts.map(o=>String(o).slice(0,40))})),
+    traits:(Array.isArray(x.traits)?x.traits:[]).filter(t=>t&&typeof t.n==='string').map(t=>Object.assign(sec(t),{lvl:Math.max(1,Math.min(20,+t.lvl||1)),opt:String(t.opt||'').slice(0,40),sub:!!t.sub,max:max(t.max),rest:t.rest==='sr'||t.rest==='lr'?t.rest:''})),
+    ref:(Array.isArray(x.ref)?x.ref:[]).filter(t=>t&&typeof t.n==='string').map(sec)};
+}
+function renderRules(){
+  const el=$('#v-rules'), cats=LIBCATS.filter(([k])=>(S.lib[k]||[]).length);
+  if(!cats.length){
+    el.innerHTML=`<h3 class="sec" style="margin-top:4px">Rules library</h3><p class="lead">Classes, species, backgrounds, feats, items and more live here. They are not built into the app. Load them from a library file. One file can hold all of them, spells too. Entries stay on this phone and are included in your backup.</p>
+    ${pdfUpload('solid')}
+    <div class="actions"><button class="btn quiet" type="button" id="rlPick">Pick a library file</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>`;
+    el.dataset.built=''; bindRlFile(el); return;
+  }
+  if(!cats.some(([k])=>k===RF.cat)) RF.cat=cats[0][0];
+  const word=WORD[RF.cat], key=cats.map(c=>c[0]).join()+'/'+RF.cat;
+  if(el.dataset.built!==key){
+    el.innerHTML=`${cats.length>1?`<div class="castrow" style="margin:4px 0 10px">${cats.map(([k,l])=>`<button class="chip" type="button" data-cat="${k}" aria-pressed="${k===RF.cat}">${l}</button>`).join('')}</div>`:''}
+    <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="rq" type="search" value="${esc(RF.q)}" placeholder="Search ${word} and features" autocomplete="off" aria-label="Search the rules library"></div>
+    <div class="frow"><select id="rsrc" aria-label="Source"></select></div>
+    <div class="count"><span id="rcnt"></span></div><div id="rlist"></div>
+    <div style="margin-top:18px">${pdfUpload('quiet')}</div>
+    <div class="actions"><button class="btn quiet" type="button" id="rlPick">Add or update library</button><input id="rlFile" class="vh" type="file" accept=".json,application/json,text/plain"></div><p class="err" id="rlErr" hidden></p>
+    <div class="actions"><button class="btn quiet" type="button" id="rlDel">Remove all ${word}</button></div><div id="rlDelBox"></div>`;
+    el.dataset.built=key;
+    el.querySelectorAll('[data-cat]').forEach(b=>b.addEventListener('click',()=>{ RF.cat=b.dataset.cat; RF.q=''; RF.src=''; renderRules(); }));
+    $('#rq').addEventListener('input',e=>{RF.q=e.target.value;listRules();});
+    $('#rsrc').addEventListener('change',e=>{RF.src=e.target.value;listRules();});
+    $('#rlDel').addEventListener('click',()=>{ const b=$('#rlDelBox'); b.innerHTML='<p class="err">Remove all '+word+' from the library? Features already on characters stay. You can import the file again later.</p><div class="actions"><button class="btn quiet" type="button" id="rdNo">Keep them</button><button class="btn blood" type="button" id="rdYes">Remove all</button></div>'; $('#rdNo').addEventListener('click',()=>b.innerHTML=''); $('#rdYes').addEventListener('click',()=>{ S.lib[RF.cat]=[]; saveLib(); el.dataset.built=''; render(); toast('Removed'); }); });
+    bindRlFile(el);
+  }
+  const srcs=Array.from(new Set((S.lib[RF.cat]||[]).map(x=>x.src).filter(Boolean))).sort();
+  $('#rsrc').innerHTML='<option value="">All sources</option>'+srcs.map(x=>`<option ${x===RF.src?'selected':''}>${esc(x)}</option>`).join('');
+  listRules();
+}
+function pdfUpload(kind){
+  return `<div class="actions"><button class="btn ${kind}" type="button" id="pdfPick">Upload a class PDF</button><input id="pdfFile" class="vh" type="file" accept=".pdf,application/pdf" tabindex="-1" aria-hidden="true"></div>
+  <p class="note">For laserllama classes. On GM Binder, open the class and print it to PDF (“Save as PDF”). The file is read on this phone and not sent anywhere. Check the result against the PDF.</p><p class="err" id="pdfErr" hidden></p>`;
+}
+function bindRlFile(el){
+  $('#pdfPick').addEventListener('click',()=>{ const i=$('#pdfFile'); i.value=''; i.click(); });
+  $('#pdfFile').addEventListener('change',async e=>{ const f=e.target.files[0]; if(!f) return; const btn=$('#pdfPick'); $('#pdfErr').hidden=true; btn.disabled=true; btn.textContent='Reading the PDF…';
+    let entry=null, why='';
+    try{ entry=await readClassPdf(f); if(!entry) why='No class or subclasses found in that PDF. This reads laserllama class and expansion PDFs saved from GM Binder.'; }
+    catch(x){ console.error(x); why='That PDF could not be read. Connect to the internet once for the first upload, then try again.'; }
+    btn.disabled=false; btn.textContent='Upload a class PDF';
+    if(!entry){ const er=$('#pdfErr'); er.textContent=why; er.hidden=false; return; }
+    await libReady; libImport({classes:[entry]}); if(!await saveLib()) toast('Out of storage space: this class will not be kept'); RF.cat='classes'; RF.q=''; RF.src=''; el.dataset.built=''; render(); openClassEntry(entry.id); });
+  $('#rlPick').addEventListener('click',()=>{ const i=$('#rlFile'); i.value=''; i.click(); });
+  $('#rlFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{
+    const er=$('#rlErr'); er.hidden=true; let o; try{ o=JSON.parse(String(r.result)); }catch(x){ er.textContent='That file is not a library file.'; er.hidden=false; return; }
+    if(!previewImport(o)){ er.textContent='No spells, classes, species or other entries found in that file.'; er.hidden=false; } }; r.readAsText(f); });
+}
+function listRules(){
+  const q=RF.q.trim().toLowerCase(), box=$('#rlist'); if(!box) return;
+  const isC=RF.cat==='classes';
+  let list=(S.lib[RF.cat]||[]).filter(x=>(!RF.src||x.src===RF.src)&&(!q||x.n.toLowerCase().includes(q)||(x.intro||'').toLowerCase().includes(q)||x.traits.concat(x.ref||[]).some(t=>t.n.toLowerCase().includes(q)||t.x.toLowerCase().includes(q))));
+  $('#rcnt').textContent=list.length+' '+(list.length===1?ONE[RF.cat]:WORD[RF.cat])+(q?' match':'');
+  if(!list.length){ box.innerHTML='<div class="empty"><b>Nothing found</b>Try fewer letters or clear the source filter.</div>'; return; }
+  const groups={}; list.forEach(x=>(groups[x.base]=groups[x.base]||[]).push(x));
+  box.innerHTML=Object.keys(groups).sort().map(b=>{ const g=groups[b].sort((a,c)=>a.n.localeCompare(c.n));
+    return `<div class="lvhead">${esc(b)}<small>${g.length}</small></div><ul class="spells">${g.map(x=>`<li><button class="srow" type="button" data-sp="${esc(x.id)}"><span class="nm">${esc(x.var||x.n)}</span><span class="marks">${x.src?`<span class="mk">${esc(x.src)}</span>`:''}</span><span class="meta">${esc(isC?(x.ext?'Expansion':CASTERS[x.caster]):RF.cat==='species'?[x.size,x.speed].filter(Boolean).join(' · '):x.meta||'')}</span></button></li>`).join('')}</ul>`; }).join('');
+  box.querySelectorAll('[data-sp]').forEach(b=>b.addEventListener('click',()=>isC?openClassEntry(b.dataset.sp):RF.cat==='species'?openSpecies(b.dataset.sp):openEntry(RF.cat,b.dataset.sp)));
+}
+// a class together with every expansion uploaded for it
+function withExpansions(x){
+  const same=(S.lib.classes||[]).filter(y=>y!==x&&y.ext&&y.cls.toLowerCase()===x.cls.toLowerCase());
+  if(x.ext||!same.length) return x;
+  const choices=(x.choices||[]).map(k=>({label:k.label,opts:k.opts.slice()}));
+  same.forEach(e=>(e.choices||[]).forEach(k=>{ const have=choices.find(h=>sameChoice(h.label,k.label)); if(have) have.opts=Array.from(new Set(have.opts.concat(k.opts))); else choices.push(k); }));
+  return Object.assign({},x,{choices,traits:x.traits.concat(...same.map(e=>e.traits)).sort((a,b)=>a.lvl-b.lvl),ref:x.ref.concat(...same.map(e=>e.ref))});
+}
+function openClassEntry(id){
+  let x=(S.lib.classes||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  if(x.ext) x=(S.lib.classes||[]).find(y=>!y.ext&&y.cls.toLowerCase()===x.cls.toLowerCase())||x;
+  x=withExpansions(x);
+  const picked=new Set(c?sheetOf(c).ft.filter(f=>f.lib===x.id&&f.opt).map(f=>f.opt):[]), choices=x.choices||[];
+  const fold=(title,body,tag)=>`<details class="libsec"><summary>${tag?`<span class="tag">${tag}</span>`:''}${esc(title)}</summary><div class="desc">${md(body)}</div></details>`;
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">${x.ext?'Expansion':'Class'}${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  ${x.intro?`<div class="desc">${md(x.intro)}</div>`:''}
+  ${c?`<div class="f">${choices.map((k,i)=>`<label for="clOpt${i}">${esc(k.label)}<select id="clOpt${i}" data-clopt>${k.opts.map(o=>`<option ${picked.has(o)?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div>
+  <div class="actions"><button class="btn solid" type="button" id="clAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">${x.ext?`Adds the features of your choice up to level ${c.level}. Upload the ${esc(x.cls)} class PDF too, and these options join it.`:`Makes ${esc(c.name)} ${/^[aeiou]/i.test(x.cls)?'an':'a'} ${esc(x.cls)} and adds every feature up to level ${c.level}.`} Features you wrote yourself stay. After levelling up, tap this again.</p>`:''}
+  <h3 class="sec">Features</h3>${x.traits.map(t=>fold(t.n,t.x,'Lv '+t.lvl)).join('')}
+  ${x.ref.length?`<h3 class="sec">Reference</h3>${x.ref.map(t=>fold(t.n,t.x)).join('')}`:''}`,p=>{
+    $('#clAdd')?.addEventListener('click',()=>{ const n=addClass(c,x,Array.from(p.querySelectorAll('[data-clopt]'),s=>s.value)); save(); closeSheet(); toast((x.ext?x.n:x.cls)+' added: '+n+' features'); setTab('sheet'); });
+  });
+}
+function addClass(c,x,opts){
+  const h=sheetOf(c);
+  // an expansion on its own only adds features; the class itself comes from the class PDF
+  if(!x.ext){
+  const own=all().filter(s=>(x.list&&s.c.includes(x.list))||(x.spellNames||[]).includes(s.n.toLowerCase())).map(s=>s.id), k=cclass(x.cls);
+  if(k){ k.hd=x.hd; k.spells=Array.from(new Set(k.spells.concat(own))); }
+  else if(!CLASSES.includes(x.cls)) S.classes.push({id:'kc-'+uid(),name:x.cls,caster:x.caster,abil:ABIL[x.abil]?x.abil:'int',prep:x.prep,hd:x.hd,full:!!x.list,spells:own});
+  c.cls=x.cls; if(x.abil){ c.abil=x.abil; c.score=h.ab[x.abil]||c.score; }
+  if((x.known||{})[c.level]) c.prepLimit=x.known[c.level]; else delete c.prepLimit;
+  x.saves.forEach(a=>h.sv[a]=true); x.skills.forEach(k=>{ if(!h.sk[k]) h.sk[k]=1; });
+  }
+  const mine=f=>f.lib&&(x.ext?f.lib===x.id:f.lib.startsWith('cl-'));
+  const used={}; h.ft.forEach(f=>{ if(mine(f)) used[f.n]=f.used||0; });
+  h.ft=h.ft.filter(f=>!mine(f));
+  const list=x.traits.filter(t=>t.lvl<=c.level&&(!t.opt||opts.includes(t.opt)));
+  list.forEach(t=>{ let max=0; if(t.max) Object.keys(t.max).map(Number).sort((a,b)=>a-b).forEach(l=>{ if(l<=c.level) max=t.max[l]; });
+    h.ft.push({n:t.n,src:t.sub?'Subclass':'Class',lvl:t.lvl,max,used:Math.min(max,used[t.n]||0),rest:t.rest,x:t.x,lib:x.id,opt:t.opt}); });
+  return list.length;
+}
+function openSpecies(id){
+  const x=(S.lib.species||[]).find(y=>y.id===id); if(!x) return; const c=me();
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">Species${x.src?' · '+esc(x.src):''}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  <dl class="stats"><div><dt>Size</dt><dd>${esc(x.size||'—')}</dd></div><div><dt>Speed</dt><dd>${esc(x.speed||'—')}</dd></div>${x.ab?`<div class="wide"><dt>Ability scores</dt><dd>${esc(x.ab)}</dd></div>`:''}</dl>
+  ${c?`<div class="actions"><button class="btn solid" type="button" id="spAdd">Add to ${esc(c.name)}'s sheet</button></div><p class="note">Sets the Species field and speed, and adds each trait to the Features list. Traits from a species added before are replaced. Ability scores and uses are left for you to set.</p>`:''}
+  <div class="desc">${x.intro?md(x.intro):''}${x.traits.map(t=>`<h3 class="sec" style="font-size:18px;margin-top:16px">${esc(t.n)}</h3>${md(t.x)}`).join('')}</div>`,p=>{
+    $('#spAdd')?.addEventListener('click',()=>{
+      const h=sheetOf(c); h.species=x.n; const m=/(\d+)\s*ft/.exec(x.speed||''); if(m) h.speed=+m[1];
+      h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('sp-')));
+      x.traits.forEach(t=>h.ft.push({n:t.n,src:'Species',lvl:1,max:0,used:0,rest:'',x:t.x,lib:x.id}));
+      save(); closeSheet(); toast(x.n+' added: '+x.traits.length+' traits'); setTab('sheet');
+    });
+  });
+}
+// backgrounds, feats, items and anything else
+function openEntry(cat,id){
+  const x=(S.lib[cat]||[]).find(y=>y.id===id); if(!x) return; const c=me(), title=ONE[cat][0].toUpperCase()+ONE[cat].slice(1);
+  openSheet(`<div class="ph"><div><h2>${esc(x.n)}</h2><div class="sub">${[title,x.meta,x.src].filter(Boolean).map(esc).join(' · ')}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
+  ${c&&cat!=='other'?`<div class="actions"><button class="btn solid" type="button" id="enAdd">Add to ${esc(c.name)}'s sheet</button></div>`:''}
+  <div class="desc">${x.intro?md(x.intro):''}${x.traits.map(t=>`<h3 class="sec" style="font-size:18px;margin-top:16px">${esc(t.n)}</h3>${md(t.x)}`).join('')}</div>`,p=>{
+    p.querySelector('#enAdd')?.addEventListener('click',()=>{
+      const h=sheetOf(c), text=[x.intro].concat(x.traits.map(t=>t.n+': '+t.x)).filter(Boolean).join('\n\n');
+      if(cat==='items') h.notes.equip=(h.notes.equip?h.notes.equip.replace(/\n*$/,'\n'):'')+x.n;
+      else {
+        if(cat==='backgrounds'){ h.bg=x.n; h.ft=h.ft.filter(f=>!(f.lib&&f.lib.startsWith('ba-'))); }
+        else h.ft=h.ft.filter(f=>f.lib!==x.id);
+        h.ft.push({n:x.n,src:cat==='feats'?'Feat':'Background',lvl:1,max:0,used:0,rest:'',x:text,lib:cat==='backgrounds'?'ba-'+x.id:x.id});
+      }
+      save(); closeSheet(); toast(x.n+' added to '+(cat==='items'?'equipment':'the sheet')); setTab('sheet');
+    });
+  });
+}
 function openItem(kind,idx){
   const c=me(), h=sheetOf(c), list=kind==='wpn'?h.wpn:h.ft, isNew=idx==='new', it=isNew?(kind==='wpn'?{n:'',atk:'',dmg:'',notes:''}:{n:'',src:'Class',lvl:c.level,max:0,used:0,rest:'',x:''}):list[+idx];
   const body=kind==='wpn'?`
@@ -1070,7 +1583,7 @@ function openItem(kind,idx){
     <div class="two"><label for="i-atk">Attack bonus or DC<input id="i-atk" type="text" value="${esc(it.atk)}" placeholder="+5"></label><label for="i-dmg">Damage and type<input id="i-dmg" type="text" value="${esc(it.dmg)}" placeholder="1d8+3 Slashing"></label></div>
     <label for="i-notes">Notes<input id="i-notes" type="text" value="${esc(it.notes)}" placeholder="Versatile (1d10), Sap"></label>`:`
     <label for="i-n">Name<input id="i-n" type="text" value="${esc(it.n)}" placeholder="Channel Divinity"></label>
-    <div class="two"><label for="i-src">From<select id="i-src">${['Class','Subclass','Species','Feat'].map(x=>`<option ${x===it.src?'selected':''}>${x}</option>`).join('')}</select></label><label for="i-lvl">Level<input id="i-lvl" type="number" min="1" max="20" value="${it.lvl||''}"></label></div>
+    <div class="two"><label for="i-src">From<select id="i-src">${['Class','Subclass','Species','Background','Feat'].map(x=>`<option ${x===it.src?'selected':''}>${x}</option>`).join('')}</select></label><label for="i-lvl">Level<input id="i-lvl" type="number" min="1" max="20" value="${it.lvl||''}"></label></div>
     <div class="two"><label for="i-max">Uses (0 = no limit)<input id="i-max" type="number" min="0" max="20" value="${it.max||0}"></label><label for="i-rest">Refills on<select id="i-rest"><option value="" ${!it.rest?'selected':''}>Nothing</option><option value="sr" ${it.rest==='sr'?'selected':''}>Short or Long rest</option><option value="lr" ${it.rest==='lr'?'selected':''}>Long rest</option></select></label></div>
     <label for="i-x">What it does<textarea id="i-x">${esc(it.x)}</textarea></label>`;
   openSheet(`<div class="ph"><div><h2>${isNew?'Add':'Edit'} ${kind==='wpn'?'weapon':'feature'}</h2><div class="sub">${esc(c.name)}</div></div><button class="x" type="button" aria-label="Close">×</button></div>
@@ -1205,7 +1718,7 @@ function openThing(kind,idx){
   });
 }
 function openLevelUp(c){
-  const h=sheetOf(c), die=HD[c.cls]||8, con=md5(h.ab.con||10), avg=Math.max(1,Math.floor(die/2)+1+con), nl=c.level+1;
+  const h=sheetOf(c), die=HD[c.cls]||cclass(c.cls)?.hd||8, con=md5(h.ab.con||10), avg=Math.max(1,Math.floor(die/2)+1+con), nl=c.level+1;
   const nxt=Object.assign({},c,{level:nl});
   const before=topLevel(c), after=topLevel(nxt), pbB=prof(c.level), pbA=prof(nl);
   const row=(a,b)=>`<li><span class="t" style="font-size:16.5px">${a}</span><span>${b}</span></li>`;
@@ -1487,7 +2000,7 @@ document.addEventListener('click',e=>{
 });
 document.querySelectorAll('nav.tabs button').forEach(b=>b.addEventListener('click',()=>setTab(b.dataset.v)));
 $('#whoBtn').addEventListener('click',()=>openChars(null));
-setTab(['sheet','spells','book','slots','brew','world'].includes(S.ui.tab)?S.ui.tab:'spells');
+setTab(['sheet','spells','book','slots','brew','world','rules'].includes(S.ui.tab)?S.ui.tab:'spells');
 })();
 </script>
 <script>if('serviceWorker' in navigator){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}</script>
